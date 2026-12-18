@@ -36,6 +36,8 @@ Tu peux donc te reprendre autant de fois que tu veux dans une prise. L'outil che
 
 Un dossier dans `~/Videos/montage` : `episode.json` (état), `carnet.md` (copie lisible), `script.md` (modifiable à la main), `images/`, `prises/`, `montage/`.
 
+Sur l'accueil, `d` deux fois met un épisode entier à la corbeille du bureau ; on peut l'y récupérer.
+
 ## Tes consignes
 
 Écris dans `~/.claude/realisateur.md` à qui tu parles, ton objectif et ce que tu ne veux pas montrer. Le fichier est facultatif, relu à chaque appel, et ne fait pas partie du dépôt.

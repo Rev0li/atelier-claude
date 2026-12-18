@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -102,6 +103,14 @@ func listerEpisodes() []*Episode {
 	}
 	sort.SliceStable(res, func(i, j int) bool { return res[i].modifie().After(res[j].modifie()) })
 	return res
+}
+
+// jeter met tout le dossier à la corbeille du bureau : il reste récupérable.
+func (e *Episode) jeter() error {
+	if out, err := exec.Command("gio", "trash", e.Dossier).CombinedOutput(); err != nil {
+		return fmt.Errorf("suppression impossible : %s", tronquer(string(out)+" "+err.Error(), 160))
+	}
+	return nil
 }
 
 func (e *Episode) modifie() time.Time {

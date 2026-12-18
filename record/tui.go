@@ -445,6 +445,8 @@ func (m *modele) touche(msg tea.KeyMsg) tea.Cmd {
 		switch t {
 		case "n":
 			return m.choisirSession(true)
+		case "d":
+			m.supprimerEpisode(confirme == "d")
 		case "enter":
 			if m.sel < len(m.episodes) {
 				m.ep, m.ecran, m.sel = m.episodes[m.sel], ecranEpisode, 0
@@ -489,6 +491,29 @@ func (m *modele) touche(msg tea.KeyMsg) tea.Cmd {
 		return m.toucheEpisode(t, confirme)
 	}
 	return nil
+}
+
+func (m *modele) supprimerEpisode(confirme bool) {
+	if m.sel >= len(m.episodes) {
+		return
+	}
+	e := m.episodes[m.sel]
+	if m.occupe != "" {
+		m.annoncer("Le réalisateur " + m.occupe + " : attends qu'il ait fini pour supprimer")
+		return
+	}
+	if !confirme {
+		m.confirme = "d"
+		m.annoncer("d encore une fois pour mettre « " + e.Titre + " » à la corbeille, avec ses prises et ses vidéos")
+		return
+	}
+	if err := e.jeter(); err != nil {
+		m.annoncer("✗ " + err.Error())
+		return
+	}
+	m.episodes = listerEpisodes()
+	m.choisir(m.sel)
+	m.annoncer("✓ « " + e.Titre + " » est dans la corbeille")
 }
 
 func (m *modele) choisirSession(nouveau bool) tea.Cmd {
@@ -657,7 +682,7 @@ type bouton struct {
 func (m *modele) boutons() []bouton {
 	switch m.ecran {
 	case ecranAccueil:
-		return []bouton{{"Nouvel épisode", "n", true}, {"Ouvrir", "enter", false}, {"Quitter", "q", false}}
+		return []bouton{{"Nouvel épisode", "n", true}, {"Ouvrir", "enter", false}, {"Supprimer", "d", false}, {"Quitter", "q", false}}
 	case ecranSessions:
 		return []bouton{{"Suivre", "enter", true}, {"Retour", "esc", false}}
 	}
