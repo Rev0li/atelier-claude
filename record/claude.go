@@ -64,9 +64,14 @@ func lancerClaude(ctx context.Context, dossier, demande string, args []string) (
 
 // demander pose une question sans donner aucun outil, et range la réponse dans dest.
 func demander(ctx context.Context, dossier, tache, demande, schema string, dest any) error {
+	return demanderAvec(ctx, dossier, tache, demande, schema, "", dest)
+}
+
+// demanderAvec permet en plus un outil, par exemple Read pour regarder une image.
+func demanderAvec(ctx context.Context, dossier, tache, demande, schema, outil string, dest any) error {
 	ctx, fin := context.WithTimeout(ctx, 4*time.Minute)
 	defer fin()
-	args := append(argumentsClaude(consignes()+"\n"+tache), "--tools", "", "--json-schema", schema)
+	args := append(argumentsClaude(consignes()+"\n"+tache), "--tools", outil, "--json-schema", schema)
 	brut, _, err := lancerClaude(ctx, dossier, demande, args)
 	if err != nil {
 		return err

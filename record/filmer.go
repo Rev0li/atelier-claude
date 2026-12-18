@@ -44,6 +44,7 @@ type Reglages struct {
 
 	Whisper       string `json:"whisper,omitempty"`        // whisper-server ; vide : cherché tout seul
 	ModeleWhisper string `json:"modele_whisper,omitempty"` // fichier ggml-*.bin
+	Chrome        string `json:"chrome,omitempty"`         // Chromium des animations ; vide : cherché
 }
 
 func cheminReglages() string {

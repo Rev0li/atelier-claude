@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,12 +18,14 @@ import (
 // fichier coupe, sous-titre et assemble. Claude ne touche jamais à ffmpeg.
 
 type Plan struct {
-	Prise     string `json:"prise"`
-	Phrases   []int  `json:"phrases"`
-	FinApres  string `json:"fin_apres"` // derniers mots gardés de la dernière phrase
-	Image     string `json:"image"`
-	Titre     string `json:"titre"`
-	SousTitre string `json:"sous_titre"`
+	Prise     string  `json:"prise"`
+	Phrases   []int   `json:"phrases"`
+	DebutA    string  `json:"debut_a"`   // premiers mots gardés de la première phrase
+	FinApres  string  `json:"fin_apres"` // derniers mots gardés de la dernière phrase
+	Vitesse   float64 `json:"vitesse"`
+	Image     string  `json:"image"`
+	Titre     string  `json:"titre"`
+	SousTitre string  `json:"sous_titre"`
 }
 
 type Correction struct {
@@ -34,6 +37,8 @@ type Decoupage struct {
 	Reponse     string       `json:"reponse"`
 	Plans       []Plan       `json:"plans"`
 	Corrections []Correction `json:"corrections"`
+
+	Illustrations []Illustration `json:"illustrations"`
 }
 
 const tacheMontage = `ÉTAPE MONTAGE. Tu choisis ce qui reste dans la vidéo ; un programme coupe, sous-titre et assemble.
@@ -46,14 +51,18 @@ Le but : une vidéo verticale de 35 à 60 secondes, sur UN seul sujet, qu'on com
 
 plans : dans l'ordre de la vidéo.
 - prise : nom exact du fichier. phrases : numéros de cette prise, dans l'ordre voulu.
+- debut_a : vide, sauf si la première phrase du plan commence mal : recopie alors les 2 ou 3 premiers mots à garder, ce qui précède est coupé.
 - fin_apres : vide, sauf si la dernière phrase du plan finit mal (hésitation, mot en suspens) : recopie alors les 2 ou 3 derniers mots à garder, la suite est coupée. Préfère cela à jeter une phrase utile au récit.
-- image : vide pour montrer la prise elle-même. Sinon le chemin exact d'une image ou d'une prise sans parole, montrée pendant qu'on entend la voix. Elle doit illustrer ce qui est dit à cet instant. Change d'image toutes les 3 à 6 secondes. Une prise de voix seule (.wav) sans image donne de grands mots sur fond sombre : 4 secondes de suite au plus.
+- Un bout isolé d'un ou deux mots, très court, est souvent une hésitation que la transcription a mal rendue : le mot est redit au début de la phrase suivante, même si le texte ne le montre pas. S'il te signale une hésitation, retire ce bout.
+- vitesse : 1 d'habitude ; de 1.03 à 1.15 pour donner du rythme à un passage lent, sans que cela s'entende. Garde 1 pour l'aveu et la phrase forte.
+- image : vide pour montrer la prise elle-même. Sinon le chemin exact d'une image ou d'une prise sans parole, montrée pendant qu'on entend la voix. Les images en .html sont tes animations. Elle doit illustrer ce qui est dit à cet instant. Change d'image toutes les 3 à 6 secondes. Une prise de voix seule (.wav) sans image donne de grands mots sur fond sombre : 4 secondes de suite au plus.
 - titre : 2 à 5 mots affichés en haut pendant le plan, rarement ; sinon vide.
 - sous_titre : vide, car les sous-titres viennent de la voix. Seulement pour une phrase en anglais : sa traduction française.
+illustrations : les animations que tu fais dessiner, ou redessiner quand ses retours le demandent. nom : court, en minuscules avec des tirets ; reprends le nom existant pour la modifier. description : ce qu'on voit et ce qui bouge, en 2 à 5 phrases précises, en citant ses remarques et au besoin l'image existante à intégrer (par exemple une vraie capture de son outil). Utilise-la ensuite comme image « images/nom.html », dans un seul plan ou des plans qui se suivent. Demande une animation quand aucune image ne montre ce qui est dit ; 3 au plus par version. Liste vide si rien n'est à dessiner.
 corrections : mots mal transcrits à corriger dans les sous-titres (lu : tel qu'écrit, juste : la bonne graphie).
-reponse : 60 mots au plus, texte simple. Ce que raconte cette version, ce que tu as coupé, ce qui manque (image ou phrase à refaire). Si ses retours demandent une chose que tu ne peux pas faire ainsi (musique, nouvelles prises, changer de sujet), dis-le et dis quoi faire ; si rien ne change dans la vidéo, rends plans vide.`
+reponse : 60 mots au plus, texte simple. Ce que raconte cette version, ce que tu as coupé, ce qui manque (image ou phrase à refaire). Applique tous les retours que tu peux, et signale seulement ce qui reste impossible (musique, effets sonores, phrase qu'il n'a pas dite) avec quoi faire à la place. Ne rends plans vide que si aucun de ses retours n'est applicable.`
 
-const schemaMontage = `{"type":"object","additionalProperties":false,"required":["reponse","plans","corrections"],"properties":{"reponse":{"type":"string"},"plans":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["prise","phrases","fin_apres","image","titre","sous_titre"],"properties":{"prise":{"type":"string"},"phrases":{"type":"array","items":{"type":"integer"}},"fin_apres":{"type":"string"},"image":{"type":"string"},"titre":{"type":"string"},"sous_titre":{"type":"string"}}}},"corrections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["lu","juste"],"properties":{"lu":{"type":"string"},"juste":{"type":"string"}}}}}}`
+const schemaMontage = `{"type":"object","additionalProperties":false,"required":["reponse","plans","corrections","illustrations"],"properties":{"reponse":{"type":"string"},"plans":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["prise","phrases","debut_a","fin_apres","vitesse","image","titre","sous_titre"],"properties":{"prise":{"type":"string"},"phrases":{"type":"array","items":{"type":"integer"}},"debut_a":{"type":"string"},"fin_apres":{"type":"string"},"vitesse":{"type":"number"},"image":{"type":"string"},"titre":{"type":"string"},"sous_titre":{"type":"string"}}}},"corrections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["lu","juste"],"properties":{"lu":{"type":"string"},"juste":{"type":"string"}}}},"illustrations":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["nom","description"],"properties":{"nom":{"type":"string"},"description":{"type":"string"}}}}}}`
 
 // monter rend le compte rendu et vrai si une nouvelle vidéo existe.
 func monter(ctx context.Context, e *Episode, version int, retours string) (string, bool, error) {
@@ -81,6 +90,9 @@ func monter(ctx context.Context, e *Episode, version int, retours string) (strin
 			return "", false, fmt.Errorf("découpage impossible : %w", err)
 		}
 		demande += "\n\nTON DÉCOUPAGE PRÉCÉDENT EST REFUSÉ : " + err.Error()
+	}
+	if err := dessinerTout(ctx, e, voix, d); err != nil {
+		return "", false, err
 	}
 	duree, err := assembler(ctx, e, voix, d, version)
 	if err != nil {
@@ -127,6 +139,12 @@ func verifier(e *Episode, voix map[string][]Phrase, d Decoupage) error {
 			permises[s+"/"+f] = true
 		}
 	}
+	for _, i := range d.Illustrations {
+		if !nomIllustration.MatchString(i.Nom) {
+			return fmt.Errorf("nom d'illustration « %s » : minuscules, chiffres et tirets seulement", i.Nom)
+		}
+		permises["images/"+i.Nom+".html"] = true
+	}
 	for i, p := range d.Plans {
 		if len(p.Phrases) == 0 {
 			return fmt.Errorf("plan %d : aucune phrase", i+1)
@@ -136,11 +154,74 @@ func verifier(e *Episode, voix map[string][]Phrase, d Decoupage) error {
 				return fmt.Errorf("plan %d : la phrase %d de « %s » n'existe pas", i+1, n, p.Prise)
 			}
 		}
+		if p.Vitesse != 0 && (p.Vitesse < 0.9 || p.Vitesse > 1.25) {
+			return fmt.Errorf("plan %d : vitesse %.2f, hors de 0.9 à 1.25", i+1, p.Vitesse)
+		}
+		if _, ok := commencer(voix[p.Prise][p.Phrases[0]-1], p.DebutA); !ok {
+			return fmt.Errorf("plan %d : « %s » n'est pas dans la première phrase", i+1, p.DebutA)
+		}
 		if _, ok := raccourcir(voix[p.Prise][p.Phrases[len(p.Phrases)-1]-1], p.FinApres); !ok {
 			return fmt.Errorf("plan %d : « %s » n'est pas dans la dernière phrase", i+1, p.FinApres)
 		}
 		if !permises[p.Image] {
 			return fmt.Errorf("plan %d : l'image « %s » n'existe pas", i+1, p.Image)
+		}
+	}
+	return nil
+}
+
+// dessinerTout crée les animations demandées, en même temps.
+func dessinerTout(ctx context.Context, e *Episode, voix map[string][]Phrase, d Decoupage) error {
+	l := decouper(e, voix, d)
+	erreurs := make([]error, len(d.Illustrations))
+	var groupe sync.WaitGroup
+	for n, i := range d.Illustrations {
+		var mots strings.Builder
+		images := 0
+		for _, m := range l {
+			if m.source != filepath.Join(e.Dossier, "images", i.Nom+".html") {
+				continue
+			}
+			for _, mot := range m.phrase.Mots {
+				fmt.Fprintf(&mots, "%.1f %s\n", float64(images)/ips+max(mot.T-m.debut, 0)/m.vitesse, mot.Texte)
+			}
+			images += m.images
+		}
+		if images == 0 {
+			continue // demandée mais jamais montrée
+		}
+		groupe.Add(1)
+		go func() {
+			defer groupe.Done()
+			erreurs[n] = dessiner(ctx, e, i, mots.String(), float64(images)/ips)
+		}()
+	}
+	groupe.Wait()
+	return errors.Join(erreurs...)
+}
+
+// filmerAnimations rend chaque page .html à la durée totale où on la voit, et
+// remplace la source des morceaux par cette vidéo.
+func filmerAnimations(ctx context.Context, e *Episode, l []morceau, tmp string) error {
+	duree := map[string]int{}
+	for _, m := range l {
+		if estAnimation(m.source) {
+			duree[m.source] += m.images
+		}
+	}
+	for source, images := range duree {
+		html, err := os.ReadFile(source)
+		if err != nil {
+			return err
+		}
+		video := filepath.Join(tmp, filepath.Base(source)+".mp4")
+		if err := filmerPage(ctx, e, string(html), video, images); err != nil {
+			return fmt.Errorf("%s : %w", filepath.Base(source), err)
+		}
+		for i := range l {
+			if l[i].source == source {
+				l[i].source = video
+			}
 		}
 	}
 	return nil
@@ -162,6 +243,8 @@ type morceau struct {
 	avance int // images déjà montrées de cette source dans le plan, ou dans la vidéo
 	total  int // images que la source occupe dans le plan
 	zoome  bool
+
+	vitesse float64
 }
 
 func decouper(e *Episode, voix map[string][]Phrase, d Decoupage) []morceau {
@@ -171,18 +254,25 @@ func decouper(e *Episode, voix map[string][]Phrase, d Decoupage) []morceau {
 		premier, dansPlan := len(l), 0
 		for j, n := range p.Phrases {
 			ph := voix[p.Prise][n-1]
+			if j == 0 {
+				ph, _ = commencer(ph, p.DebutA)
+			}
 			if j == len(p.Phrases)-1 {
 				ph, _ = raccourcir(ph, p.FinApres)
 			}
 			// Un peu d'air autour de la voix, sans mordre sur la phrase voisine.
 			debut, fin := max(ph.Debut-0.1, 0), ph.Fin+0.16
 			m := morceau{plan: i, phrase: ph, prise: filepath.Join(e.Dossier, "prises", p.Prise), debut: debut,
-				images: int((fin-debut)*ips + 0.5), zoome: j%2 == 1}
+				zoome: j%2 == 1, vitesse: p.Vitesse}
+			if m.vitesse == 0 {
+				m.vitesse = 1
+			}
+			m.images = max(int((fin-debut)/m.vitesse*ips+0.5), 2)
 			if p.Image != "" {
 				m.source = filepath.Join(e.Dossier, p.Image)
 			}
 			m.avance = dansPlan
-			if estVideo(p.Image) {
+			if estVideo(p.Image) || estAnimation(p.Image) {
 				m.avance = montre[p.Image]
 				montre[p.Image] += m.images
 			}
@@ -194,6 +284,24 @@ func decouper(e *Episode, voix map[string][]Phrase, d Decoupage) []morceau {
 		}
 	}
 	return l
+}
+
+// commencer coupe la phrase avant les mots donnés ; faux s'ils n'y sont pas.
+func commencer(p Phrase, a string) (Phrase, bool) {
+	voulus := strings.Fields(a)
+	for i := 0; i+len(voulus) <= len(p.Mots); i++ {
+		k := 0
+		for k < len(voulus) && nu(p.Mots[i+k].Texte) == nu(voulus[k]) {
+			k++
+		}
+		if k == len(voulus) {
+			if i > 0 && k > 0 {
+				p.Debut, p.Mots = p.Mots[i].T-0.02, p.Mots[i:]
+			}
+			return p, true
+		}
+	}
+	return p, len(voulus) == 0
 }
 
 // raccourcir coupe la phrase après les mots donnés ; faux s'ils n'y sont pas.
@@ -245,10 +353,13 @@ func (m morceau) arguments(sortie string) []string {
 		if m.zoome { // recadrage léger : il cache la coupe entre deux phrases
 			image += ",crop=iw/1.1:ih/1.1:(iw-ow)/2:(ih-oh)*0.4,scale=1080:1920:flags=lanczos"
 		}
-		image += "," + format
+		image += fmt.Sprintf(",setpts=(PTS-STARTPTS)/%.3f,", m.vitesse) + format
 	case estVideo(m.source):
-		// Les 4 premières secondes d'une prise sont le compte à rebours.
-		a = append(a, "-stream_loop", "-1", "-ss", fmt.Sprintf("%.3f", 4+float64(m.avance)/ips), "-i", m.source)
+		depart := float64(m.avance) / ips
+		if filepath.Base(filepath.Dir(m.source)) == "prises" {
+			depart += 4 // le compte à rebours
+		}
+		a = append(a, "-stream_loop", "-1", "-ss", fmt.Sprintf("%.3f", depart), "-i", m.source)
 		image = "[1:v]" + remplir + "," + format
 	default:
 		// Capture entière au-dessus des sous-titres, sur la couleur de son coin,
@@ -260,7 +371,7 @@ func (m morceau) arguments(sortie string) []string {
 			"[fond][net]overlay=(W-w)/2:380+(2260-h)/2:format=gbrp,zoompan=z='1+0.05*(on+%d)/%d':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*0.4':d=%d:s=1080x1920:fps=30,%s",
 			m.avance, max(m.total, 1), m.images, format)
 	}
-	son := fmt.Sprintf("[0:a]aresample=48000,aformat=channel_layouts=mono,highpass=f=80,afftdn=nr=10,apad,atrim=duration=%.4f,afade=t=in:d=0.02,afade=t=out:st=%.4f:d=0.04[a]", duree, duree-0.04)
+	son := fmt.Sprintf("[0:a]aresample=48000,aformat=channel_layouts=mono,highpass=f=80,afftdn=nr=10,atempo=%.3f,apad,atrim=duration=%.4f,afade=t=in:d=0.02,afade=t=out:st=%.4f:d=0.04[a]", m.vitesse, duree, duree-0.04)
 	return append(a, "-filter_complex", image+"[v];"+son, "-map", "[v]", "-map", "[a]",
 		"-frames:v", fmt.Sprint(m.images), "-t", fmt.Sprintf("%.4f", duree),
 		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-c:a", "pcm_s16le", "-ar", "48000", sortie)
@@ -274,6 +385,9 @@ func assembler(ctx context.Context, e *Episode, voix map[string][]Phrase, d Deco
 	}
 	defer os.RemoveAll(tmp)
 	l := decouper(e, voix, d)
+	if err := filmerAnimations(ctx, e, l, tmp); err != nil {
+		return 0, err
+	}
 	erreurs := make([]error, len(l))
 	places := make(chan struct{}, 3)
 	var groupe sync.WaitGroup
@@ -363,10 +477,10 @@ func sousTitres(l []morceau, d Decoupage) string {
 			for g, mots := range groupes {
 				debut, fin := t, t+duree
 				if g > 0 {
-					debut = t + max(mots[0].T-0.08-m.debut, 0)
+					debut = t + max((mots[0].T-0.08-m.debut)/m.vitesse, 0)
 				}
 				if g+1 < len(groupes) {
-					fin = t + max(groupes[g+1][0].T-0.08-m.debut, 0)
+					fin = t + max((groupes[g+1][0].T-0.08-m.debut)/m.vitesse, 0)
 				}
 				if fin > debut {
 					lignes = append(lignes, ligne{debut, fin, style, Phrase{Mots: mots}.texte()})
