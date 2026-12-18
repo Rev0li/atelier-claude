@@ -1,4 +1,4 @@
-module github.com/Rev0li/TextToSpeech_claude/voix
+module github.com/Rev0li/atelier-claude/voix
 
 go 1.26.10
 
