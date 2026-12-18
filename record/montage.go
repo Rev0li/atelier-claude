@@ -39,6 +39,7 @@ type Decoupage struct {
 	Corrections []Correction `json:"corrections"`
 
 	Illustrations []Illustration `json:"illustrations"`
+	Miniature     Miniature      `json:"miniature"`
 }
 
 const tacheMontage = `ÉTAPE MONTAGE. Tu choisis ce qui reste dans la vidéo ; un programme coupe, sous-titre et assemble.
@@ -59,10 +60,11 @@ plans : dans l'ordre de la vidéo.
 - titre : 2 à 5 mots affichés en haut pendant le plan, rarement ; sinon vide.
 - sous_titre : vide, car les sous-titres viennent de la voix. Seulement pour une phrase en anglais : sa traduction française.
 illustrations : les animations que tu fais dessiner, ou redessiner quand ses retours le demandent. nom : court, en minuscules avec des tirets ; reprends le nom existant pour la modifier. description : ce qu'on voit et ce qui bouge, en 2 à 5 phrases précises, en citant ses remarques et au besoin l'image existante à intégrer (par exemple une vraie capture de son outil). Utilise-la ensuite comme image « images/nom.html », dans un seul plan ou des plans qui se suivent. Demande une animation quand aucune image ne montre ce qui est dit ; 3 au plus par version. Liste vide si rien n'est à dessiner.
+miniature : l'image de couverture, hors de la vidéo. Champs vides, sauf s'il en demande une ou veut la changer. Le programme la dessine, toujours avec la même mise en page simple : titre en 3 à 6 mots, sous_titre en 8 mots au plus, image fixe existante (« images/nom.png », jamais .html) ou vide. Des mots à lui, simples et sincères, sans accroche racoleuse, émoji ni majuscules partout : elle ne doit pas avoir l'air faite par une IA. N'utilise jamais illustrations pour cela. S'il ne demande que la miniature, rends plans vide : la vidéo ne change pas.
 corrections : mots mal transcrits à corriger dans les sous-titres (lu : tel qu'écrit, juste : la bonne graphie).
-reponse : 60 mots au plus, texte simple. Ce que raconte cette version, ce que tu as coupé, ce qui manque (image ou phrase à refaire). Applique tous les retours que tu peux, et signale seulement ce qui reste impossible (musique, effets sonores, phrase qu'il n'a pas dite) avec quoi faire à la place. Ne rends plans vide que si aucun de ses retours n'est applicable.`
+reponse : 60 mots au plus, texte simple. Ce que raconte cette version, ce que tu as coupé, ce qui manque (image ou phrase à refaire). Applique tous les retours que tu peux, et signale seulement ce qui reste impossible (musique, effets sonores, phrase qu'il n'a pas dite) avec quoi faire à la place. Ne rends plans vide que si aucun de ses retours ne change la vidéo.`
 
-const schemaMontage = `{"type":"object","additionalProperties":false,"required":["reponse","plans","corrections","illustrations"],"properties":{"reponse":{"type":"string"},"plans":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["prise","phrases","debut_a","fin_apres","vitesse","image","titre","sous_titre"],"properties":{"prise":{"type":"string"},"phrases":{"type":"array","items":{"type":"integer"}},"debut_a":{"type":"string"},"fin_apres":{"type":"string"},"vitesse":{"type":"number"},"image":{"type":"string"},"titre":{"type":"string"},"sous_titre":{"type":"string"}}}},"corrections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["lu","juste"],"properties":{"lu":{"type":"string"},"juste":{"type":"string"}}}},"illustrations":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["nom","description"],"properties":{"nom":{"type":"string"},"description":{"type":"string"}}}}}}`
+const schemaMontage = `{"type":"object","additionalProperties":false,"required":["reponse","plans","corrections","illustrations","miniature"],"properties":{"reponse":{"type":"string"},"plans":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["prise","phrases","debut_a","fin_apres","vitesse","image","titre","sous_titre"],"properties":{"prise":{"type":"string"},"phrases":{"type":"array","items":{"type":"integer"}},"debut_a":{"type":"string"},"fin_apres":{"type":"string"},"vitesse":{"type":"number"},"image":{"type":"string"},"titre":{"type":"string"},"sous_titre":{"type":"string"}}}},"corrections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["lu","juste"],"properties":{"lu":{"type":"string"},"juste":{"type":"string"}}}},"illustrations":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["nom","description"],"properties":{"nom":{"type":"string"},"description":{"type":"string"}}}},"miniature":{"type":"object","additionalProperties":false,"required":["titre","sous_titre","image"],"properties":{"titre":{"type":"string"},"sous_titre":{"type":"string"},"image":{"type":"string"}}}}}`
 
 // monter rend le compte rendu et vrai si une nouvelle vidéo existe.
 func monter(ctx context.Context, e *Episode, version int, retours string) (string, bool, error) {
@@ -79,10 +81,20 @@ func monter(ctx context.Context, e *Episode, version int, retours string) (strin
 		if err := demander(ctx, e.Dossier, tacheMontage, demande, schemaMontage, &d); err != nil {
 			return "", false, err
 		}
-		if len(d.Plans) == 0 && retours != "" {
-			return d.Reponse, false, nil
+		err := verifierMiniature(e, d.Miniature)
+		sansVideo := len(d.Plans) == 0 && retours != ""
+		if err == nil && sansVideo {
+			if d.Miniature.vide() {
+				return d.Reponse, false, nil
+			}
+			if err := dessinerMiniature(ctx, e, d.Miniature); err != nil {
+				return "", false, fmt.Errorf("miniature : %w", err)
+			}
+			return d.Reponse + noteMiniature, false, nil
 		}
-		err := verifier(e, voix, d)
+		if err == nil {
+			err = verifier(e, voix, d)
+		}
 		if err == nil {
 			break
 		}
@@ -100,7 +112,16 @@ func monter(ctx context.Context, e *Episode, version int, retours string) (strin
 	}
 	brut, _ := json.MarshalIndent(d, "", "  ")
 	_ = ecrire(filepath.Join(e.Dossier, "montage", fmt.Sprintf("v%d.json", version)), brut)
-	return fmt.Sprintf("%s\n\nDurée : %.0f secondes.", d.Reponse, duree), true, nil
+	texte := fmt.Sprintf("%s\n\nDurée : %.0f secondes.", d.Reponse, duree)
+	if !d.Miniature.vide() {
+		// Une miniature ratée ne fait pas perdre la vidéo.
+		if err := dessinerMiniature(ctx, e, d.Miniature); err != nil {
+			texte += "\n\nLa miniature a échoué : " + err.Error()
+		} else {
+			texte += noteMiniature
+		}
+	}
+	return texte, true, nil
 }
 
 func demandeMontage(e *Episode, voix map[string][]Phrase, retours string) string {
@@ -124,7 +145,7 @@ func demandeMontage(e *Episode, voix map[string][]Phrase, retours string) string
 	b.WriteString(strings.Join(muettes, "\n") + "\n")
 	if retours != "" {
 		avant, _ := os.ReadFile(filepath.Join(e.Dossier, "montage", fmt.Sprintf("v%d.json", e.Version)))
-		b.WriteString("\nTA VERSION PRÉCÉDENTE :\n" + string(avant) + "\n\nSES RETOURS, à appliquer :\n" + retours)
+		b.WriteString("\nTA VERSION PRÉCÉDENTE :\n" + string(avant) + "\n\nMINIATURE ACTUELLE :\n" + miniatureActuelle(e) + "\n\nSES RETOURS, à appliquer :\n" + retours)
 	}
 	return b.String()
 }
