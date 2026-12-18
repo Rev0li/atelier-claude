@@ -33,7 +33,8 @@ type Episode struct {
 	Discussion []Replique       `json:"discussion"`
 	Prises     []Prise          `json:"prises"`
 	Version    int              `json:"version"`
-	Bilan      string           `json:"bilan"` // dernier compte rendu de montage
+	Bilan      string           `json:"bilan"`    // dernier compte rendu de montage
+	Echanges   []Replique       `json:"echanges"` // tous les retours et comptes rendus du montage
 }
 
 func racine() string { return filepath.Join(maison(), "Videos", "montage") }

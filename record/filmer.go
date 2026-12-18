@@ -41,6 +41,9 @@ type Reglages struct {
 	Micro    string `json:"micro"`
 	Rotation int    `json:"rotation"` // 0, 90 (horaire) ou 270 : webcam posée sur le côté
 	Cacher   bool   `json:"cacher"`   // masquer l'aperçu pendant la prise
+
+	Whisper       string `json:"whisper,omitempty"`        // whisper-server ; vide : cherché tout seul
+	ModeleWhisper string `json:"modele_whisper,omitempty"` // fichier ggml-*.bin
 }
 
 func cheminReglages() string {
