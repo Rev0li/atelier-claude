@@ -1,0 +1,86 @@
+package main
+
+import (
+	"context"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestLireMots(t *testing.T) {
+	brut := `{"segments":[{"text":" Je la r","words":[{"word":" Je","start":0,"t_dtw":50},{"word":" la","start":1,"t_dtw":-1},{"word":" r","start":1.2,"t_dtw":130}]},
+	{"text":"angé.","words":[{"word":"ang","start":1.4,"t_dtw":140},{"word":"\ufffd.","start":1.5,"t_dtw":150}]}]}`
+	mots, err := lireMots([]byte(brut))
+	if want := []Mot{{0.5, "Je"}, {1, "la"}, {1.3, "rangé."}}; err != nil || !reflect.DeepEqual(mots, want) {
+		t.Fatal(mots, err)
+	}
+}
+
+func TestRepartir(t *testing.T) {
+	l := repartir([][2]float64{{0, 1}, {2, 3}, {5, 6}}, []Mot{{1.9, "a"}, {2.5, "b"}, {5.2, "c"}})
+	if len(l) != 2 || l[0].texte() != "a b" || l[1].texte() != "c" {
+		t.Fatal(l)
+	}
+}
+
+func TestCorrigerEtGrouper(t *testing.T) {
+	mots := corriger([]Mot{{1, "Avec"}, {2, "Song"}, {3, "Surf,"}, {4, "voilà"}}, []Correction{{"song surf", "SongSurf"}, {"", "x"}})
+	if len(mots) != 3 || mots[1] != (Mot{2, "SongSurf,"}) {
+		t.Fatal(mots)
+	}
+	if g := grouper(mots); len(g) != 2 || (Phrase{Mots: g[0]}).texte() != "Avec SongSurf," {
+		t.Fatal(g)
+	}
+}
+
+func TestRaccourcir(t *testing.T) {
+	p := Phrase{1, 5, []Mot{{1.1, "Un"}, {2, "moment"}, {3, "intéressant"}, {4, "lors"}}}
+	q, ok := raccourcir(p, "Moment intéressant.")
+	if !ok || q.texte() != "Un moment intéressant" || q.Fin != 3.78 || len(p.Mots) != 4 {
+		t.Fatal(q, ok)
+	}
+	if _, ok := raccourcir(p, "absent"); ok {
+		t.Fatal("accepté à tort")
+	}
+	if q, ok := raccourcir(p, "lors"); !ok || q.Fin != 5 {
+		t.Fatal(q)
+	}
+}
+
+func TestVerifierEtSousTitres(t *testing.T) {
+	e := &Episode{Dossier: t.TempDir()}
+	voix := map[string][]Phrase{"a.wav": {{1, 2, []Mot{{1.2, "Bonjour."}}}, {3, 4, []Mot{{3.1, "{Salut}"}}}}}
+	bon := Decoupage{Plans: []Plan{{Prise: "a.wav", Phrases: []int{2}}, {Prise: "a.wav", Phrases: []int{1}, SousTitre: "Traduit"}}}
+	if err := verifier(e, voix, bon); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []Plan{{Prise: "a.wav", Phrases: []int{3}}, {Prise: "b.wav", Phrases: []int{1}}, {Prise: "a.wav", Phrases: []int{1}, Image: "/etc/passwd"}, {Prise: "a.wav"}} {
+		if verifier(e, voix, Decoupage{Plans: []Plan{p}}) == nil {
+			t.Fatal("accepté à tort :", p)
+		}
+	}
+	s := sousTitres(decouper(e, voix, bon), bon)
+	if !strings.Contains(s, "0:00:00.00,0:00:01.27,Grand,(Salut)") || !strings.Contains(s, "0:00:01.27,0:00:02.53,Voix,Traduit") || strings.Contains(s, "Bonjour") {
+		t.Fatal(s)
+	}
+}
+
+// EPISODE=dossier go test -run Reel -v : monte un vrai épisode.
+func TestReel(t *testing.T) {
+	d := os.Getenv("EPISODE")
+	if d == "" {
+		t.Skip()
+	}
+	e := &Episode{Dossier: d}
+	for _, ep := range listerEpisodes() {
+		if ep.Dossier == d {
+			e = ep
+		}
+	}
+	texte, nouvelle, err := monter(context.Background(), e, e.Version+1, os.Getenv("RETOURS"))
+	t.Log(nouvelle, err, "\n"+texte)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

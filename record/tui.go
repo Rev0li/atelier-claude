@@ -175,12 +175,15 @@ func (m *modele) lancerMontage(retours string) tea.Cmd {
 	}
 	version := e.Version + 1
 	m.commencer(fmt.Sprintf("monte la version %d", version))
+	if retours != "" {
+		e.Echanges = append(e.Echanges, Replique{DeMoi: true, Texte: retours})
+		m.sauver(e)
+	}
+	copie := *e
 	return func() tea.Msg {
-		texte, err := monter(m.ctx, e, version, retours)
-		if err == nil {
-			if exec.Command("ffprobe", "-v", "error", filepath.Join(e.Dossier, "montage", fmt.Sprintf("v%d.mp4", version))).Run() != nil {
-				err = fmt.Errorf("pas de vidéo lisible. %s", tronquer(texte, 300))
-			}
+		texte, nouvelle, err := monter(m.ctx, &copie, version, retours)
+		if !nouvelle {
+			version = copie.Version
 		}
 		return msgMontage{e, version, texte, err}
 	}
@@ -232,14 +235,21 @@ func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.annoncer("✓ Capture images/" + msg.nom)
 	case msgMontage:
 		m.occupe = ""
-		if msg.err != nil {
+		switch {
+		case msg.err != nil:
 			m.annoncer("✗ Montage : " + msg.err.Error())
-			msg.ep.Bilan = "Échec : " + msg.err.Error()
-		} else {
-			msg.ep.Version, msg.ep.Bilan = msg.version, msg.texte
+			msg.texte = "Échec : " + msg.err.Error()
+		case msg.version == msg.ep.Version:
+			m.annoncer("Le réalisateur t'a répondu, la vidéo n'a pas changé")
+			m.dire(msg.ep, msg.texte)
+		default:
+			msg.ep.Version = msg.version
 			m.annoncer(fmt.Sprintf("✓ Version %d prête : entrée pour la regarder", msg.version))
 			m.dire(msg.ep, msg.texte)
+			msg.texte = fmt.Sprintf("Version %d. ", msg.version) + msg.texte
 		}
+		msg.ep.Bilan = msg.texte
+		msg.ep.Echanges = append(msg.ep.Echanges, Replique{Texte: msg.texte})
 		m.sauver(msg.ep)
 	case msgEdite:
 		if msg.err != nil {
@@ -953,11 +963,20 @@ func (m *modele) corps() string {
 	case etapeTournage:
 		return m.corpsTournage(l, h)
 	case etapeMontage:
-		t := styleNom.Render("Pas encore de version montée") + "\n\nJe monte à partir du script, de tes prises et des captures. Compte plusieurs minutes."
+		t := styleNom.Render("Pas encore de version montée") + "\n\nJ'écoute tes prises, je garde les meilleures phrases, et je monte avec les images. Une à deux minutes."
 		if e.Version > 0 {
-			t = styleNom.Render(fmt.Sprintf("Version %d", e.Version)) + "\n\n" + e.Bilan + "\n\n" + styleDiscret.Render("Regarde-la, puis donne tes retours ou valide.")
-		} else if e.Bilan != "" {
-			t += "\n\n" + styleErreur.Render(e.Bilan)
+			t = styleNom.Render(fmt.Sprintf("Version %d", e.Version)) + styleDiscret.Render("  regarde-la, puis donne tes retours ou valide")
+		}
+		echanges := e.Echanges
+		if len(echanges) == 0 && e.Bilan != "" { // épisode d'avant l'historique
+			echanges = []Replique{{Texte: e.Bilan}}
+		}
+		for i := len(echanges) - 1; i >= 0; i-- { // le plus récent en haut
+			qui := styleTitre.Render("Réalisateur")
+			if echanges[i].DeMoi {
+				qui = styleNom.Render("Toi")
+			}
+			t += "\n\n" + qui + "\n" + echanges[i].Texte
 		}
 		return cadre(t, l, h, m.defileD, false)
 	}

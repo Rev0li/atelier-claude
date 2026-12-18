@@ -39,9 +39,6 @@ func lancerClaude(ctx context.Context, dossier, demande string, args []string) (
 	cmd := exec.CommandContext(ctx, "claude", args...)
 	cmd.Dir = dossier
 	cmd.Stdin = strings.NewReader(demande)
-	// Jamais d'arrière-plan : un ffmpeg oublié écraserait la vidéo après coup.
-	cmd.Env = append(os.Environ(), "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
-		"BASH_DEFAULT_TIMEOUT_MS=300000", "BASH_MAX_TIMEOUT_MS=600000")
 	// Arrêt demandé poliment, pour que claude arrête aussi ses propres commandes.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
@@ -134,8 +131,9 @@ const tacheEcriture = `ÉTAPE ÉCRITURE. Vous construisez le script ensemble, en
 D'abord : résume la journée en deux ou trois phrases, propose deux ou trois angles, dis lequel tu préfères, et pose ta première question (« pourquoi tu fais ça ? » vient avant « que s'est-il passé ? »). Ensuite, une seule question par message. Ses réponses sont la meilleure matière : reprends ses mots. Donne un avis franc, sois chaleureux, jamais flatteur.
 reponse : ce que tu lui dis, 80 mots au plus, texte simple sans mise en forme, car c'est lu à voix haute.
 script : le script complet en Markdown dès que vous avez un angle et assez de matière, ou s'il le demande ; sinon chaîne vide, ce qui garde le script actuel. Il peut l'avoir modifié à la main : garde ses changements.
-Le script vise 60 à 90 secondes, en 3 à 5 scènes. Chaque scène a un titre « ## N. … », le texte, et une ligne « **À l'écran** : ». Seules l'ouverture et la fin s'écrivent mot à mot ; le reste en idées courtes à dire avec ses mots.
-prises : quand tu rends un script, la liste de ce qu'il doit filmer ou enregistrer lui-même (caméra ou voix ; les captures d'écran manquantes se signalent dans reponse). nom : 01-ouverture, 02-voix… sans extension. quoi : une phrase de consigne. Sinon liste vide.`
+UN SEUL sujet par vidéo : une idée qu'on peut dire en une phrase. Le reste attend un autre épisode ; dis-lui ce que tu écartes. Le script vise 35 à 60 secondes, en 3 à 5 scènes. Chaque scène a un titre « ## N. … », le texte, et une ligne « **À l'écran** : ». Seules l'ouverture et la fin s'écrivent mot à mot ; le reste en idées courtes à dire avec ses mots.
+Chaque passage en voix off a une image précise qui le montre (capture, écran, objet) : sans image, change le passage ou filme-le face caméra.
+prises : une par scène, 20 secondes au plus, donc facile à refaire. Quand tu rends un script, la liste de ce qu'il doit filmer ou enregistrer lui-même (caméra ou voix ; les captures d'écran manquantes se signalent dans reponse). nom : 01-ouverture, 02-voix-probleme… sans extension. quoi : une phrase de consigne. Sinon liste vide.`
 
 const schemaEcriture = `{"type":"object","additionalProperties":false,"required":["reponse","script","prises"],"properties":{"reponse":{"type":"string"},"script":{"type":"string"},"prises":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["nom","quoi"],"properties":{"nom":{"type":"string"},"quoi":{"type":"string"}}}}}}`
 
@@ -157,31 +155,4 @@ func discuter(ctx context.Context, e *Episode, script string) (reponseEcriture, 
 	var r reponseEcriture
 	err := demander(ctx, e.Dossier, tacheEcriture, b.String(), schemaEcriture, &r)
 	return r, err
-}
-
-// ---- étape 4 : le montage --------------------------------------------------
-
-const tacheMontage = `ÉTAPE MONTAGE. Tu montes la vidéo avec ffmpeg et ffprobe, dans le dossier de l'épisode.
-Lis script.md. Examine avec ffprobe les fichiers de prises/ et les images de images/. Ne modifie jamais ces fichiers : écris seulement dans montage/.
-Sortie : 1080x1920, 30 images/s, H.264 yuv420p, AAC, faststart. Suis l'ordre du script ; la voix off commande la durée des images. Les prises .mkv et .wav commencent par 3 à 4 secondes de compte à rebours à couper. Retire les longs silences de début et de fin (silencedetect), égalise le son (loudnorm, -14 LUFS). Encode avec h264_nvenc, sinon libx264. Cadre sans déformer. Une image fixe peut avoir un zoom lent : sans -loop, avec zoompan et d = durée x 30 (avec -loop, zoompan ne finit jamais). Donne toujours une durée de sortie avec -t. Une phrase en anglais a son sous-titre français.
-Ne change jamais l'apparence de son visage ou de son corps. S'il manque une image, mets un carton de texte sobre au lieu d'inventer.
-Lance une commande simple à la fois (ffmpeg ou ffprobe seul, sans enchaînement ni redirection) : le reste est refusé. Les dossiers existent déjà. Pour un filtre long, écris-le avec Write dans montage/ et utilise -/filter_complex.
-À la fin, contrôle la durée, les flux et quelques images extraites, que tu regardes avec Read.
-Termine par 60 mots au plus, texte simple : ce que montre cette version, ce qui manque, ce dont tu doutes. Tu ne peux pas écouter le son : dis-le si cela compte.`
-
-func monter(ctx context.Context, e *Episode, version int, retours string) (string, error) {
-	ctx, fin := context.WithTimeout(ctx, 30*time.Minute)
-	defer fin()
-	demande := fmt.Sprintf("Produis montage/v%d.mp4.", version)
-	if version > 1 {
-		demande += fmt.Sprintf(" Pars de ta version précédente (v%d.mp4 et les fichiers de montage/) et applique ses retours.", version-1)
-	}
-	if retours != "" {
-		demande += "\n\nSES RETOURS :\n" + retours
-	}
-	args := append(argumentsClaude(consignes()+"\n"+tacheMontage),
-		"--permission-mode", "acceptEdits", "--tools", "Bash,Read,Write,Edit,Glob",
-		"--allowedTools", "Bash(ffmpeg *)", "Bash(ffprobe *)")
-	_, texte, err := lancerClaude(ctx, e.Dossier, demande, args)
-	return texte, err
 }

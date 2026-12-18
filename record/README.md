@@ -12,7 +12,7 @@ claude-record
 | 1 Carnet | après chaque réponse de la session suivie, il note des idées et capture parfois le terminal |
 | 2 Écriture | il propose des angles, pose ses questions, écrit le script avec toi |
 | 3 Tournage | tu filmes à la webcam (`f`) ou tu déposes tes fichiers dans `prises/` ; la liste se coche |
-| 4 Montage | il monte une version avec ffmpeg, tu donnes tes retours, il recommence |
+| 4 Montage | il transcrit tes prises, choisit les phrases et les images, sous-titre ; tu donnes tes retours, il recommence |
 | 5 Validé | rien n'est publié |
 
 `tab` et `maj+tab` changent d'étape. La souris marche aussi. Claude n'est appelé que dans les étapes 1, 2 et 4.
@@ -22,6 +22,14 @@ claude-record
 `f` ouvre le cadrage : rien n'est enregistré avant `entrée`, puis trois secondes de compte à rebours. L'aperçu est en miroir et montre le cadre vertical du montage ; `v` le masque pendant la prise. `m` change de micro, `+` et `-` règlent son volume, `r` redresse l'image si la webcam est posée sur le côté. Une prise dont le nom contient « voix » n'enregistre que le son.
 
 Refaire une prise garde la précédente dans `prises/anciennes/`. Les réglages sont dans `~/.config/claude-record.json`.
+
+## Le montage
+
+1. `whisper-server` (whisper.cpp) transcrit chaque prise sur ta machine, mot par mot. Le résultat est gardé tant que la prise ne change pas.
+2. Claude reçoit le texte, jamais le son ni l'image, et rend un découpage : quelles phrases, dans quel ordre, avec quelle image. Il est gardé dans `montage/vN.json`.
+3. Le programme retire les silences, recadre en vertical, ajoute les sous-titres et règle le son.
+
+Tu peux donc te reprendre autant de fois que tu veux dans une prise. L'outil cherche `whisper-server` dans le `PATH` puis dans `~/dev/outils/local-ai` ; sinon, indique `whisper` et `modele_whisper` dans `~/.config/claude-record.json`.
 
 ## Un épisode
 
@@ -39,9 +47,11 @@ Un dossier dans `~/Videos/montage` : `episode.json` (état), `carnet.md` (copie 
 | `claude.go` | les appels à `claude -p` et la consigne de chaque étape |
 | `suivi.go` | lecture de l'historique de Claude Code, captures |
 | `filmer.go`, `ecran_film.go` | la webcam, le micro, l'aperçu et leur écran |
+| `paroles.go` | la transcription des prises, découpée aux silences |
+| `montage.go` | le découpage demandé à Claude, les coupes et les sous-titres |
 | `episode.go` | les fichiers d'un épisode |
 | `tui.go` | l'interface |
 
-Prévu pour Linux avec Hyprland (captures : `hyprctl` et `grim`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv` et `pactl`.
+Prévu pour Linux avec Hyprland (captures : `hyprctl` et `grim`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv`, `pactl` et `whisper-server`.
 
-Les appels des étapes 1 et 2 n'ont aucun outil. Le montage peut seulement lancer `ffmpeg` et `ffprobe`, lire, et écrire des fichiers.
+Claude n'a aucun outil : il rend du texte, et le programme fait le reste.
