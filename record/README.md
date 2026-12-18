@@ -30,6 +30,8 @@ Refaire une prise garde la précédente dans `prises/anciennes/`. Les réglages 
 3. S'il manque une image, Claude dessine une animation : une page HTML rangée dans `images/`, qu'un Chromium sans fenêtre et sans réseau filme image par image. Il regarde ensuite six instants du résultat et se corrige une fois. Tu peux demander des changements dans tes retours, ou déposer tes propres images et vidéos dans `images/`.
 4. Le programme retire les silences, recadre en vertical, accélère un peu si besoin, ajoute les sous-titres et règle le son.
 
+Demande « une miniature » dans tes retours : elle arrive dans `montage/miniature.png` (touche `o`), sans refaire la vidéo. La mise en page est fixe et simple : Claude choisit seulement les mots et l'image.
+
 Tu peux donc te reprendre autant de fois que tu veux dans une prise. L'outil cherche `whisper-server` dans le `PATH` puis dans `~/dev/outils/local-ai` ; sinon, indique `whisper` et `modele_whisper` dans `~/.config/claude-record.json`.
 
 ## Un épisode
@@ -53,6 +55,7 @@ Sur l'accueil, `d` deux fois met un épisode entier à la corbeille du bureau ; 
 | `paroles.go` | la transcription des prises, découpée aux silences |
 | `montage.go` | le découpage demandé à Claude, les coupes et les sous-titres |
 | `illustrations.go`, `chrome.go` | les animations, et le navigateur qui les filme |
+| `miniature.go` | la miniature et sa mise en page |
 | `episode.go` | les fichiers d'un épisode |
 | `tui.go` | l'interface |
 

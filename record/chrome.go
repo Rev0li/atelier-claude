@@ -165,13 +165,17 @@ func (c *chrome) photographier(w io.Writer, t, duree float64) error {
 	if err := c.js(fmt.Sprintf("dessiner(%.4f,%.4f)", t, duree)); err != nil {
 		return err
 	}
-	var r struct{ Data string }
-	if err := c.appeler("Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 95}, &r); err != nil {
-		return err
-	}
-	brut, err := base64.StdEncoding.DecodeString(r.Data)
+	brut, err := c.capturer(map[string]any{"format": "jpeg", "quality": 95})
 	if err == nil {
 		_, err = w.Write(brut)
 	}
 	return err
+}
+
+func (c *chrome) capturer(format map[string]any) ([]byte, error) {
+	var r struct{ Data string }
+	if err := c.appeler("Page.captureScreenshot", format, &r); err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(r.Data)
 }
