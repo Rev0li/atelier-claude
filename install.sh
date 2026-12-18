@@ -7,6 +7,7 @@
 #         ./install.sh --kyutai    idem + voix Kyutai (carte NVIDIA, ~4 Go de mémoire vidéo)
 #         ./install.sh --patch     ré-applique seulement le patch (après une mise à jour du plugin)
 #         ./install.sh --voix      recompile seulement claude-voix (après une mise à jour du dépôt)
+#         ./install.sh --record    installe seulement claude-record (journal de bord vidéo)
 #         ./install.sh --consigne  ajoute / met à jour seulement la consigne de format dans ~/.claude/CLAUDE.md
 set -euo pipefail
 
@@ -40,6 +41,19 @@ build_voix() {
     (cd "$here/voix" && go build -trimpath -ldflags "-s -w" -o "${HOME}/.local/bin/claude-voix" .)
     set_cfg GESTIONNAIRE true
     echo "✓ ${HOME}/.local/bin/claude-voix"
+}
+
+# Compile claude-record (Go) dans ~/.local/bin.
+build_record() {
+    say "Réalisateur claude-record"
+    command -v go >/dev/null || { warn "Go introuvable : sudo dnf install -y golang"; return 1; }
+    local c
+    for c in claude ffmpeg ffprobe grim hyprctl; do
+        command -v "$c" >/dev/null || warn "$c est introuvable : une partie de claude-record ne marchera pas."
+    done
+    mkdir -p "${HOME}/.local/bin"
+    (cd "$here/record" && go build -trimpath -ldflags "-s -w" -o "${HOME}/.local/bin/claude-record" .)
+    echo "✓ ${HOME}/.local/bin/claude-record"
 }
 
 # Ajoute (ou met à jour) la consigne de format des réponses dans ~/.claude/CLAUDE.md :
@@ -83,9 +97,10 @@ apply_patch() {
 case "${1:-}" in
     --patch) apply_patch; exit ;;
     --voix)  build_voix; exit ;;
+    --record) build_record; exit ;;
     --consigne) install_consigne; exit ;;
     --kyutai|"") ;;
-    *) echo "Usage : $0 [--kyutai | --patch | --voix | --consigne]" >&2; exit 1 ;;
+    *) echo "Usage : $0 [--kyutai | --patch | --voix | --record | --consigne]" >&2; exit 1 ;;
 esac
 
 say "Prérequis"

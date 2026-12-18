@@ -1,4 +1,15 @@
-# TextToSpeech_claude
+# atelier-claude
+
+Mes outils autour de [Claude Code](https://claude.com/claude-code), en français, dans le terminal.
+
+| Outil | Ce qu'il fait | Installer |
+|---|---|---|
+| **claude-voix** | lit les réponses de Claude à voix haute, en local | `./install.sh` (suite de ce document) |
+| **claude-record** | un réalisateur qui prend des notes pendant que tu travailles, puis écrit et monte la vidéo avec toi | `./install.sh --record` ([son guide](./record/README.md)) |
+
+Les deux marchent séparément. Ouverts ensemble, claude-voix lit aussi ce que dit le réalisateur.
+
+# claude-voix
 
 Faire lire à voix haute, **en français**, les réponses de [Claude Code](https://claude.com/claude-code), en local et hors ligne.
 
@@ -15,8 +26,8 @@ On s'appuie sur :
 ## Installation rapide
 
 ```bash
-git clone https://github.com/Rev0li/TextToSpeech_claude.git
-cd TextToSpeech_claude
+git clone https://github.com/Rev0li/atelier-claude.git
+cd atelier-claude
 ./install.sh            # voix Piper (tout ordinateur)
 ./install.sh --kyutai   # ou : voix Kyutai, plus naturelle (carte NVIDIA)
 ```
