@@ -72,6 +72,8 @@ type modele struct {
 	attente time.Time // pas de nouvel essai avant, après une erreur
 	journal string    // dernière décision du réalisateur
 
+	film *tournage // prise en train d'être filmée, nil sinon
+
 	saisie   textinput.Model
 	enSaisie bool
 	voix     bool
@@ -90,7 +92,15 @@ func nouveauModele() *modele {
 	return &modele{ctx: ctx, annuler: annuler, episodes: listerEpisodes(), saisie: s, voix: true, largeur: 100, hauteur: 30}
 }
 
-func (m *modele) arreter() { m.annuler() }
+func (m *modele) arreter() {
+	m.annuler()
+	if f := m.film; f != nil { // fermeture en pleine prise : on garde ce qui est filmé
+		f.fermer()
+		if f.aRanger {
+			_, _ = f.ranger()
+		}
+	}
+}
 
 func prochainTick() tea.Cmd {
 	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return tick(t) })
@@ -198,6 +208,9 @@ func ouvrir(chemin string) {
 // ---- mise à jour -----------------------------------------------------------
 
 func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if cmd, traite := m.majFilm(msg); traite {
+		return m, cmd
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.largeur, m.hauteur = msg.Width, msg.Height
@@ -367,6 +380,8 @@ func (m *modele) taille() int { // nombre de lignes choisissables
 		return len(m.sessions)
 	case m.ep.Etape == etapeCarnet:
 		return len(m.ep.Carnet)
+	case m.ep.Etape == etapeTournage:
+		return len(m.ep.Prises)
 	}
 	return 0
 }
@@ -379,6 +394,9 @@ func (m *modele) touche(msg tea.KeyMsg) tea.Cmd {
 	m.confirme = ""
 	if t == "ctrl+c" {
 		return tea.Quit
+	}
+	if m.film != nil {
+		return m.toucheFilm(t)
 	}
 	if m.ecran == ecranEpisode {
 		switch t {
@@ -501,6 +519,10 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 		}
 	case etapeTournage:
 		switch t {
+		case "f":
+			return m.filmer()
+		case "enter":
+			return m.revoir()
 		case "o":
 			ouvrir(filepath.Join(e.Dossier, "prises"))
 		case "e":
@@ -629,6 +651,9 @@ func (m *modele) boutons() []bouton {
 	case ecranSessions:
 		return []bouton{{"Suivre", "enter", true}, {"Retour", "esc", false}}
 	}
+	if m.film != nil {
+		return m.boutonsFilm()
+	}
 	if m.enSaisie && m.ep.Etape != etapeEcriture {
 		return []bouton{{"Valider", "enter", true}, {"Annuler", "esc", false}}
 	}
@@ -648,7 +673,7 @@ func (m *modele) boutons() []bouton {
 		return []bouton{{"Envoyer", "enter", true}, {"Modifier le script", "ctrl+e", false}, {voix, "ctrl+v", false},
 			{"Tournage", "tab", false}, {"Accueil", "esc", false}}
 	case etapeTournage:
-		return []bouton{{"Passer au montage", "tab", true}, {"Ouvrir le dossier", "o", false},
+		return []bouton{{"Filmer", "f", true}, {"Revoir", "enter", false}, {"Montage", "tab", false}, {"Ouvrir le dossier", "o", false},
 			{"Modifier le script", "e", false}, {"Accueil", "esc", false}}
 	case etapeMontage:
 		if m.ep.Version == 0 {
@@ -660,6 +685,9 @@ func (m *modele) boutons() []bouton {
 }
 
 func (b bouton) rendre() string {
+	if b.touche == "" {
+		return styleBouton.Render(b.nom)
+	}
 	s := styleBouton
 	if b.principal {
 		s = stylePrincip
@@ -706,7 +734,7 @@ func (m *modele) souris(msg tea.MouseMsg) tea.Cmd {
 		}
 		if m.ecran == ecranEpisode && m.ep.Etape == etapeEcriture && msg.X < m.largeur/2 {
 			m.defile = max(m.defile-pas, 0)
-		} else if m.taille() > 0 && (m.ecran != ecranEpisode || msg.X < m.largeurGauche()) {
+		} else if m.film == nil && m.taille() > 0 && (m.ecran != ecranEpisode || msg.X < m.largeurGauche()) {
 			m.choisir(m.sel + pas/2)
 		} else {
 			m.defileD = max(m.defileD+pas, 0)
@@ -716,7 +744,7 @@ func (m *modele) souris(msg tea.MouseMsg) tea.Cmd {
 	default:
 		return nil
 	}
-	if msg.Y == 1 && m.ecran == ecranEpisode {
+	if msg.Y == 1 && m.ecran == ecranEpisode && m.film == nil {
 		x := 0
 		for i := range nomsEtapes {
 			x += lipgloss.Width(m.onglet(i)) + 1
@@ -739,7 +767,7 @@ func (m *modele) souris(msg tea.MouseMsg) tea.Cmd {
 	}
 	// Liste de gauche : un cadre, puis une ligne par élément.
 	y := msg.Y - hautCorps - 1
-	if y >= 0 && y < m.hauteurCorps()-2 && m.taille() > 0 && (m.ecran != ecranEpisode || msg.X < m.largeurGauche()) {
+	if m.film == nil && y >= 0 && y < m.hauteurListe()-2 && m.taille() > 0 && (m.ecran != ecranEpisode || msg.X < m.largeurGauche()) {
 		if i := y + m.premier(); i < m.taille() {
 			if i == m.sel && m.ecran != ecranEpisode {
 				return m.touche(versTouche("enter"))
@@ -767,7 +795,15 @@ func versTouche(t string) tea.KeyMsg {
 }
 
 // premier : premier élément visible de la liste, pour garder la sélection à l'écran.
-func (m *modele) premier() int { return max(m.sel-(m.hauteurCorps()-2)+1, 0) }
+func (m *modele) premier() int { return max(m.sel-(m.hauteurListe()-2)+1, 0) }
+
+func (m *modele) hauteurListe() int {
+	h := m.hauteurCorps()
+	if m.ecran == ecranEpisode && m.ep.Etape == etapeTournage {
+		return min(len(m.ep.Prises)+2, h/2)
+	}
+	return h
+}
 
 func (m *modele) onglet(i int) string {
 	nom := fmt.Sprintf("%d %s", i+1, nomsEtapes[i])
@@ -795,7 +831,10 @@ func cadre(texte string, largeur, hauteur, debut int, bas bool) string {
 }
 
 func (m *modele) liste(lignes []string, largeur int) string {
-	h := m.hauteurCorps()
+	return m.listeHaute(lignes, largeur, m.hauteurListe())
+}
+
+func (m *modele) listeHaute(lignes []string, largeur, h int) string {
 	var vues []string
 	for i := m.premier(); i < len(lignes) && len(vues) < h-2; i++ {
 		l := runewidth.Truncate(lignes[i], largeur-6, "…")
@@ -879,6 +918,9 @@ func (m *modele) corps() string {
 	}
 	e := m.ep
 	g := m.largeurGauche()
+	if m.film != nil {
+		return m.corpsFilm(l, h)
+	}
 	switch e.Etape {
 	case etapeCarnet:
 		if len(e.Carnet) == 0 {
@@ -909,20 +951,7 @@ func (m *modele) corps() string {
 		}
 		return lipgloss.JoinHorizontal(lipgloss.Top, cadre(strings.TrimSpace(b.String()), l/2, h, m.defile, true), cadre(script, l-l/2, h, m.defileD, false))
 	case etapeTournage:
-		t := styleNom.Render("À tourner") + "\n\n"
-		if len(e.Prises) == 0 {
-			t += styleDiscret.Render("Pas de liste de prises. Demande-la au réalisateur, à l'étape Écriture.") + "\n\n"
-		}
-		for _, p := range e.Prises {
-			if f := e.prisePrete(p); f != "" {
-				t += styleOK.Render("✓ "+f) + "\n\n"
-			} else {
-				t += styleAttente.Render("○ "+p.Nom) + "\n" + p.Quoi + "\n\n"
-			}
-		}
-		t += styleDiscret.Render(fmt.Sprintf("%d fichier(s) dans prises/, %d image(s) dans images/. Nomme tes fichiers comme dans la liste.",
-			len(e.fichiers("prises")), len(e.fichiers("images"))))
-		return lipgloss.JoinHorizontal(lipgloss.Top, cadre(t, g, h, 0, false), cadre(e.script(), l-g, h, m.defileD, false))
+		return m.corpsTournage(l, h)
 	case etapeMontage:
 		t := styleNom.Render("Pas encore de version montée") + "\n\nJe monte à partir du script, de tes prises et des captures. Compte plusieurs minutes."
 		if e.Version > 0 {
