@@ -963,7 +963,7 @@ func (m *modele) corps() string {
 	case etapeTournage:
 		return m.corpsTournage(l, h)
 	case etapeMontage:
-		t := styleNom.Render("Pas encore de version montée") + "\n\nJ'écoute tes prises, je garde les meilleures phrases, et je monte avec les images. Une à deux minutes."
+		t := styleNom.Render("Pas encore de version montée") + "\n\nJ'écoute tes prises, je garde les meilleures phrases, je dessine les animations qui manquent, et je monte. Compte une à quatre minutes."
 		if e.Version > 0 {
 			t = styleNom.Render(fmt.Sprintf("Version %d", e.Version)) + styleDiscret.Render("  regarde-la, puis donne tes retours ou valide")
 		}

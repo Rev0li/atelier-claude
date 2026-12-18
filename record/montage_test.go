@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -45,6 +46,40 @@ func TestRaccourcir(t *testing.T) {
 	}
 	if q, ok := raccourcir(p, "lors"); !ok || q.Fin != 5 {
 		t.Fatal(q)
+	}
+}
+
+func TestCommencerEtVitesse(t *testing.T) {
+	p := Phrase{1, 5, []Mot{{1.1, "euh"}, {2, "Un"}, {3, "moment"}}}
+	q, ok := commencer(p, "un moment")
+	if !ok || q.Debut != 1.98 || q.texte() != "Un moment" {
+		t.Fatal(q, ok)
+	}
+	if _, ok := commencer(p, "absent"); ok {
+		t.Fatal("accepté à tort")
+	}
+	e := &Episode{}
+	l := decouper(e, map[string][]Phrase{"a.wav": {p}}, Decoupage{Plans: []Plan{{Prise: "a.wav", Phrases: []int{1}, Vitesse: 1.1}}})
+	if l[0].images != 116 { // (5,16 - 0,9) / 1,1 x 30
+		t.Fatal(l[0].images)
+	}
+}
+
+// Une page réelle, dessinée par le navigateur ; sautée s'il manque.
+func TestAnimation(t *testing.T) {
+	if _, err := outilChrome(); err != nil {
+		t.Skip(err)
+	}
+	e := &Episode{Dossier: t.TempDir()}
+	sortie := filepath.Join(e.Dossier, "a.mp4")
+	if err := filmerPage(context.Background(), e, `<body><p id=p></p><script>function dessiner(t,d){p.textContent=t/d}</script>`, sortie, 30); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := os.Stat(sortie); err != nil || s.Size() == 0 {
+		t.Fatal("vidéo vide")
+	}
+	if err := filmerPage(context.Background(), e, `<body>`, sortie, 3); err == nil || !strings.Contains(err.Error(), "dessiner") {
+		t.Fatal(err)
 	}
 }
 

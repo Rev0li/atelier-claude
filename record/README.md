@@ -27,7 +27,8 @@ Refaire une prise garde la précédente dans `prises/anciennes/`. Les réglages 
 
 1. `whisper-server` (whisper.cpp) transcrit chaque prise sur ta machine, mot par mot. Le résultat est gardé tant que la prise ne change pas.
 2. Claude reçoit le texte, jamais le son ni l'image, et rend un découpage : quelles phrases, dans quel ordre, avec quelle image. Il est gardé dans `montage/vN.json`.
-3. Le programme retire les silences, recadre en vertical, ajoute les sous-titres et règle le son.
+3. S'il manque une image, Claude dessine une animation : une page HTML rangée dans `images/`, qu'un Chromium sans fenêtre et sans réseau filme image par image. Il regarde ensuite six instants du résultat et se corrige une fois. Tu peux demander des changements dans tes retours, ou déposer tes propres images et vidéos dans `images/`.
+4. Le programme retire les silences, recadre en vertical, accélère un peu si besoin, ajoute les sous-titres et règle le son.
 
 Tu peux donc te reprendre autant de fois que tu veux dans une prise. L'outil cherche `whisper-server` dans le `PATH` puis dans `~/dev/outils/local-ai` ; sinon, indique `whisper` et `modele_whisper` dans `~/.config/claude-record.json`.
 
@@ -49,9 +50,10 @@ Un dossier dans `~/Videos/montage` : `episode.json` (état), `carnet.md` (copie 
 | `filmer.go`, `ecran_film.go` | la webcam, le micro, l'aperçu et leur écran |
 | `paroles.go` | la transcription des prises, découpée aux silences |
 | `montage.go` | le découpage demandé à Claude, les coupes et les sous-titres |
+| `illustrations.go`, `chrome.go` | les animations, et le navigateur qui les filme |
 | `episode.go` | les fichiers d'un épisode |
 | `tui.go` | l'interface |
 
-Prévu pour Linux avec Hyprland (captures : `hyprctl` et `grim`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv`, `pactl` et `whisper-server`.
+Prévu pour Linux avec Hyprland (captures : `hyprctl` et `grim`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv`, `pactl`, `whisper-server` et un Chromium.
 
-Claude n'a aucun outil : il rend du texte, et le programme fait le reste.
+Claude rend du texte, et le programme fait le reste. Son seul outil est la lecture de fichiers, quand il relit une animation.
