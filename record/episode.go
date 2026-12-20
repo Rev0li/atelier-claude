@@ -33,9 +33,12 @@ type Episode struct {
 	Carnet     []Idee           `json:"carnet"`
 	Discussion []Replique       `json:"discussion"`
 	Prises     []Prise          `json:"prises"`
+	Captures   []Prise          `json:"captures,omitempty"` // captures d'écran à faire pour le script
 	Version    int              `json:"version"`
 	Bilan      string           `json:"bilan"`    // dernier compte rendu de montage
 	Echanges   []Replique       `json:"echanges"` // tous les retours et comptes rendus du montage
+
+	NoteVisuels string `json:"note_visuels,omitempty"` // dernière réponse du réalisateur sur les visuels
 }
 
 func racine() string { return filepath.Join(maison(), "Videos", "montage") }
