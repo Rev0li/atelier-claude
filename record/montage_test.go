@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -127,13 +128,20 @@ func TestReel(t *testing.T) {
 		t.Skip()
 	}
 	e := &Episode{Dossier: d}
-	for _, ep := range listerEpisodes() {
-		if ep.Dossier == d {
-			e = ep
+	if brut, err := os.ReadFile(filepath.Join(d, "episode.json")); err == nil {
+		if err := json.Unmarshal(brut, e); err != nil {
+			t.Fatal(err)
 		}
 	}
-	texte, nouvelle, err := monter(context.Background(), e, e.Version+1, os.Getenv("RETOURS"))
-	t.Log(nouvelle, err, "\n"+texte)
+	if r := os.Getenv("RETOURS"); r != "" {
+		e.Echanges = append(e.Echanges, Replique{DeMoi: true, Texte: r})
+	}
+	r, err := monter(context.Background(), e, e.Version+1, os.Getenv("RETOURS"), os.Getenv("REPONSES"))
+	t.Log(r.nouvelle, err, "\n"+r.texte)
+	if r.attente != nil { // pour la suite : REPONSES=… avec le même épisode
+		e.Attente = r.attente
+		_ = e.sauver()
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

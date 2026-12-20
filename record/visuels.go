@@ -29,7 +29,7 @@ type reponseVisuels struct {
 }
 
 const tacheVisuels = `ÉTAPE VISUELS. Le script est écrit, il va tourner. Tu prépares avec lui ce qu'on verra pendant les passages en voix off.
-Lis le script scène par scène, avec les lignes « À l'écran ». Un passage face caméra, ou déjà couvert par une image existante ou une prise prévue, n'a besoin de rien.
+Ouvre d'abord les vues des images existantes : ne juge jamais une image sur son nom. Lis le script scène par scène, avec les lignes « À l'écran ». Un passage face caméra, ou déjà couvert par une image existante ou une prise prévue, n'a besoin de rien.
 Choisis pour chaque passage qui reste :
 - captures : une vraie capture d'écran, quand on parle de son outil ou d'un résultat réel. C'est la meilleure image : ne redessine jamais ce qu'il peut montrer en vrai. nom : court, en minuscules avec des tirets, sans extension. quoi : ce qu'il doit afficher et cadrer, une phrase. Ne redemande pas une capture déjà demandée.
 - visuels : une animation que tu fais dessiner, pour une idée qui ne se capture pas. nom : même règle ; reprends le nom d'une animation existante (.html) seulement pour la modifier. description : ce qu'on voit et ce qui bouge, en 2 à 5 phrases précises, en citant au besoin l'image existante à intégrer. voix : les mots du script dits à ce moment. duree : en secondes, de 3 à 10, environ 2,5 mots par seconde. 3 au plus, les plus utiles d'abord.
@@ -38,7 +38,7 @@ reponse : 50 mots au plus, texte simple. Ce que tu dessines, ce qu'il doit captu
 
 const schemaVisuels = `{"type":"object","additionalProperties":false,"required":["reponse","visuels","captures"],"properties":{"reponse":{"type":"string"},"visuels":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["nom","description","voix","duree"],"properties":{"nom":{"type":"string"},"description":{"type":"string"},"voix":{"type":"string"},"duree":{"type":"number"}}}},"captures":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["nom","quoi"],"properties":{"nom":{"type":"string"},"quoi":{"type":"string"}}}}}}`
 
-func demandeVisuels(e *Episode, choisi, demande string) string {
+func demandeVisuels(ctx context.Context, e *Episode, choisi, demande string) string {
 	var b strings.Builder
 	b.WriteString("SCRIPT :\n" + e.script() + "\n\nPRISES PRÉVUES :\n")
 	for _, p := range e.Prises {
@@ -48,13 +48,11 @@ func demandeVisuels(e *Episode, choisi, demande string) string {
 	for _, i := range e.Carnet {
 		legendes[i.Fichier] = i.Titre + ". " + i.Image
 	}
-	b.WriteString("\nIMAGES EXISTANTES :\n")
+	b.WriteString("\nIMAGES EXISTANTES, avec leur vue à ouvrir avec Read (grille en pixels de l'original) :\n" + vues(ctx, e) + "\n")
 	for _, f := range e.fichiers("images") {
-		b.WriteString("images/" + f)
 		if l := legendes[f]; l != "" {
-			b.WriteString(" (" + l + ")")
+			b.WriteString("images/" + f + " : " + l + "\n")
 		}
-		b.WriteString("\n")
 	}
 	b.WriteString("\nCAPTURES DÉJÀ DEMANDÉES :\n")
 	for _, c := range e.Captures {
@@ -72,10 +70,10 @@ func demandeVisuels(e *Episode, choisi, demande string) string {
 // creerVisuels demande ce qui manque, dessine, puis filme un aperçu de chaque
 // animation. Un dessin raté n'empêche pas les autres.
 func creerVisuels(ctx context.Context, e *Episode, choisi, demande string) (string, []Prise, error) {
-	ctx, fin := context.WithTimeout(ctx, 20*time.Minute)
+	ctx, fin := context.WithTimeout(ctx, 45*time.Minute)
 	defer fin()
 	var r reponseVisuels
-	if err := demander(ctx, e.Dossier, tacheVisuels, demandeVisuels(e, choisi, demande), schemaVisuels, &r); err != nil {
+	if err := demanderAvec(ctx, e.Dossier, tacheVisuels, demandeVisuels(ctx, e, choisi, demande), schemaVisuels, moyens{regarder: true, effort: "high"}, &r); err != nil {
 		return "", nil, err
 	}
 	erreurs := make([]error, len(r.Visuels))

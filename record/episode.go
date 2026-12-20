@@ -38,7 +38,8 @@ type Episode struct {
 	Bilan      string           `json:"bilan"`    // dernier compte rendu de montage
 	Echanges   []Replique       `json:"echanges"` // tous les retours et comptes rendus du montage
 
-	NoteVisuels string `json:"note_visuels,omitempty"` // dernière réponse du réalisateur sur les visuels
+	Attente     *Attente `json:"attente,omitempty"`      // montage suspendu à ses réponses
+	NoteVisuels string   `json:"note_visuels,omitempty"` // dernière réponse du réalisateur sur les visuels
 }
 
 func racine() string { return filepath.Join(maison(), "Videos", "montage") }

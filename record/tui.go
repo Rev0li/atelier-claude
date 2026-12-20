@@ -47,6 +47,7 @@ type (
 		ep      *Episode
 		version int
 		texte   string
+		attente *Attente
 		err     error
 	}
 	msgVisuels struct {
@@ -237,13 +238,18 @@ func (m *modele) lancerMontage(retours string) tea.Cmd {
 		e.Echanges = append(e.Echanges, Replique{DeMoi: true, Texte: retours})
 		m.sauver(e)
 	}
+	reponses := ""
+	if e.Attente != nil {
+		retours, reponses = "", retours
+	}
 	copie := *e
+	copie.Echanges = append([]Replique{}, e.Echanges...)
 	return func() tea.Msg {
-		texte, nouvelle, err := monter(m.ctx, &copie, version, retours)
-		if !nouvelle {
+		r, err := monter(m.ctx, &copie, version, retours, reponses)
+		if !r.nouvelle {
 			version = copie.Version
 		}
-		return msgMontage{e, version, texte, err}
+		return msgMontage{e, version, r.texte, r.attente, err}
 	}
 }
 
@@ -319,11 +325,16 @@ func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.err != nil:
 			m.annoncer("✗ Montage : " + msg.err.Error())
 			msg.texte = "Échec : " + msg.err.Error()
+		case msg.attente != nil:
+			msg.ep.Attente = msg.attente
+			m.annoncer("Le réalisateur a des questions avant de monter : r pour répondre")
+			m.dire(msg.ep, msg.texte)
 		case msg.version == msg.ep.Version:
+			msg.ep.Attente = nil
 			m.annoncer("Le réalisateur t'a répondu, la vidéo n'a pas changé")
 			m.dire(msg.ep, msg.texte)
 		default:
-			msg.ep.Version = msg.version
+			msg.ep.Version, msg.ep.Attente = msg.version, nil
 			m.annoncer(fmt.Sprintf("✓ Version %d prête : entrée pour la regarder", msg.version))
 			m.dire(msg.ep, msg.texte)
 			msg.texte = fmt.Sprintf("Version %d. ", msg.version) + msg.texte
@@ -661,7 +672,13 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 	case etapeMontage, etapeFini:
 		switch t {
 		case "o":
+			if _, err := os.Stat(e.cheminChoix()); err == nil && e.Attente != nil {
+				ouvrir(e.cheminChoix())
+				return nil
+			}
 			ouvrir(filepath.Join(e.Dossier, map[bool]string{true: "prises", false: "montage"}[e.Version == 0]))
+		case "i":
+			ouvrir(filepath.Join(e.Dossier, "images"))
 		case "enter":
 			if e.Version > 0 {
 				ouvrir(e.video())
@@ -673,6 +690,12 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 			if m.occupe != "" {
 				m.annoncer("Le réalisateur travaille déjà")
 				return nil
+			}
+			if e.Attente != nil {
+				if t == "m" {
+					return m.lancerMontage("Décide toi-même.")
+				}
+				return m.ouvrirSaisie("Tes réponses : ")
 			}
 			if e.Version == 0 {
 				return m.lancerMontage("")
@@ -822,6 +845,10 @@ func (m *modele) boutons() []bouton {
 		return append(l, bouton{"Créer les visuels", "v", false}, bouton{"Demander un visuel", "r", false}, bouton{"Montage", "tab", false},
 			bouton{"Ouvrir le dossier", "o", false}, bouton{"Modifier le script", "e", false}, bouton{"Accueil", "esc", false})
 	case etapeMontage:
+		if m.ep.Attente != nil {
+			return []bouton{{"Répondre", "r", true}, {"Décide pour moi", "m", false}, {"Voir les choix", "o", false},
+				{"Ajouter des images", "i", false}, {"Accueil", "esc", false}}
+		}
 		if m.ep.Version == 0 {
 			return []bouton{{"Monter", "m", true}, {"Ouvrir les prises", "o", false}, {"Accueil", "esc", false}}
 		}
@@ -1030,7 +1057,11 @@ func (m *modele) View() string {
 func (m *modele) etat() string {
 	switch {
 	case m.occupe != "":
-		return styleAttente.Render(fmt.Sprintf("● le réalisateur %s… %d s", m.occupe, int(time.Since(m.depuis).Seconds())))
+		quoi, _ := avancement.Load().(string)
+		if quoi == "" || !strings.HasPrefix(m.occupe, "monte") {
+			quoi = m.occupe
+		}
+		return styleAttente.Render(fmt.Sprintf("● le réalisateur %s… %s", quoi, minutes(time.Since(m.depuis))))
 	case m.guet != nil:
 		return styleAttente.Render("◉ fais ta capture d'écran, je la récupère")
 	case m.ep.Etape != etapeCarnet:
@@ -1101,7 +1132,7 @@ func (m *modele) corps() string {
 	case etapeTournage:
 		return m.corpsTournage(l, h)
 	case etapeMontage:
-		t := styleNom.Render("Pas encore de version montée") + "\n\nJ'écoute tes prises, je garde les meilleures phrases, je dessine les animations qui manquent, et je monte. Compte une à quatre minutes."
+		t := styleNom.Render("Pas encore de version montée") + "\n\nJe regarde tes images et tes prises, je te pose mes questions s'il le faut, puis je monte. Je regarde ensuite le résultat et je le corrige avant de te le montrer. Je prends mon temps : tu peux faire autre chose."
 		if e.Version > 0 {
 			t = styleNom.Render(fmt.Sprintf("Version %d", e.Version)) + styleDiscret.Render("  regarde-la, puis donne tes retours ou valide")
 		}

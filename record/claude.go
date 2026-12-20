@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -28,12 +29,10 @@ func consignes() string {
 	return consignesGenerales + "\n" + string(perso)
 }
 
-// reglages communs : ni plugin (donc pas de lecture vocale par le hook), ni MCP,
-// ni session enregistrée (l'assistant ne doit pas apparaître dans /resume).
+// reglages communs : ni plugin (donc pas de lecture vocale par le hook), ni MCP.
 func argumentsClaude(systeme string) []string {
 	return []string{"-p", "--output-format", "json", "--model", modele_,
-		"--setting-sources", "project", "--strict-mcp-config",
-		"--no-session-persistence", "--system-prompt", systeme}
+		"--setting-sources", "project", "--strict-mcp-config", "--system-prompt", systeme}
 }
 
 func lancerClaude(ctx context.Context, dossier, demande string, args []string) (json.RawMessage, string, error) {
@@ -65,14 +64,36 @@ func lancerClaude(ctx context.Context, dossier, demande string, args []string) (
 
 // demander pose une question sans donner aucun outil, et range la réponse dans dest.
 func demander(ctx context.Context, dossier, tache, demande, schema string, dest any) error {
-	return demanderAvec(ctx, dossier, tache, demande, schema, "", dest)
+	return demanderAvec(ctx, dossier, tache, demande, schema, moyens{}, dest)
 }
 
-// demanderAvec permet en plus un outil, par exemple Read pour regarder une image.
-func demanderAvec(ctx context.Context, dossier, tache, demande, schema, outil string, dest any) error {
-	ctx, fin := context.WithTimeout(ctx, 4*time.Minute)
+// moyens est ce que Claude reçoit en plus pour une tâche.
+type moyens struct {
+	regarder bool   // peut ouvrir les fichiers de l'épisode (Read)
+	effort   string // temps de réflexion ; vide : celui du modèle
+	session  string // conversation à garder, pour y revenir
+	reprise  bool   // la conversation existe déjà
+}
+
+func demanderAvec(ctx context.Context, dossier, tache, demande, schema string, a moyens, dest any) error {
+	delai, outil := 5*time.Minute, ""
+	if a.regarder {
+		delai, outil = 20*time.Minute, "Read"
+	}
+	ctx, fin := context.WithTimeout(ctx, delai)
 	defer fin()
 	args := append(argumentsClaude(consignes()+"\n"+tache), "--tools", outil, "--json-schema", schema)
+	if a.effort != "" {
+		args = append(args, "--effort", a.effort)
+	}
+	switch {
+	case a.session == "": // l'assistant ne doit pas apparaître dans /resume
+		args = append(args, "--no-session-persistence")
+	case a.reprise:
+		args = append(args, "--resume", a.session)
+	default:
+		args = append(args, "--session-id", a.session)
+	}
 	brut, _, err := lancerClaude(ctx, dossier, demande, args)
 	if err != nil {
 		return err
@@ -81,6 +102,13 @@ func demanderAvec(ctx context.Context, dossier, tache, demande, schema, outil st
 		return fmt.Errorf("claude n'a pas rendu de réponse structurée")
 	}
 	return json.Unmarshal(brut, dest)
+}
+
+func nouvelleSession() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
 // ---- étape 1 : le carnet ---------------------------------------------------
@@ -160,7 +188,7 @@ const schemaEcriture = `{"type":"object","additionalProperties":false,"required"
 func discuter(ctx context.Context, e *Episode, script string) (reponseEcriture, error) {
 	var b strings.Builder
 	b.WriteString("CARNET D'IDÉES :\n" + e.carnetMarkdown())
-	b.WriteString("\n\nCAPTURES DISPONIBLES :\n" + strings.Join(e.fichiers("images"), "\n"))
+	b.WriteString("\n\nIMAGES DISPONIBLES (avec leur vue, à ouvrir avec Read si tu as besoin de savoir ce qu'elles montrent) :\n" + vues(ctx, e))
 	b.WriteString("\n\nSCRIPT ACTUEL :\n" + script + "\n\nDISCUSSION :\n")
 	for _, r := range e.Discussion {
 		qui := "Toi"
@@ -173,6 +201,6 @@ func discuter(ctx context.Context, e *Episode, script string) (reponseEcriture, 
 		b.WriteString("(elle commence : à toi)\n")
 	}
 	var r reponseEcriture
-	err := demander(ctx, e.Dossier, tacheEcriture, b.String(), schemaEcriture, &r)
+	err := demanderAvec(ctx, e.Dossier, tacheEcriture, b.String(), schemaEcriture, moyens{regarder: true}, &r)
 	return r, err
 }
