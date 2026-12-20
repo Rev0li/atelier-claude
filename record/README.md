@@ -19,7 +19,7 @@ claude-record
 
 ## Le carnet
 
-Pendant que tu travailles, rien n'est envoyé à Claude : Claude Code garde déjà l'historique de la session. `c` capture le terminal, `a` note une idée. À la fin, `n` envoie tes messages, les échecs et la réponse finale de chaque échange (jusqu'au premier `---`). Les captures sont rattachées aux idées d'après leur heure. Tu peux relancer `n` plus tard : seule la suite est lue.
+Pendant que tu travailles, rien n'est envoyé à Claude : Claude Code garde déjà l'historique de la session. `a` note une idée. `c` attend ta prochaine capture d'écran : fais-la avec ton raccourci habituel, l'outil la prend dans le presse-papiers et la range dans `images/` (`c` encore une fois annule). Le raccourci doit donc copier l'image. À la fin, `n` envoie tes messages, les échecs et la réponse finale de chaque échange (jusqu'au premier `---`). Les captures sont rattachées aux idées d'après leur heure. Tu peux relancer `n` plus tard : seule la suite est lue.
 
 Claude Code efface ses vieux historiques (30 jours par défaut) : lance l'analyse avant.
 
@@ -65,6 +65,6 @@ Sur l'accueil, `d` deux fois met un épisode entier à la corbeille du bureau ; 
 | `episode.go` | les fichiers d'un épisode |
 | `tui.go` | l'interface |
 
-Prévu pour Linux avec Hyprland (captures : `hyprctl` et `grim`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv`, `pactl`, `whisper-server` et un Chromium.
+Prévu pour Linux avec Hyprland (`hyprctl` ; captures : `wl-paste`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv`, `pactl`, `whisper-server` et un Chromium.
 
 Claude rend du texte, et le programme fait le reste. Son seul outil est la lecture de fichiers, quand il relit une animation.

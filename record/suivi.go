@@ -2,13 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -192,65 +192,32 @@ func resumer(b *strings.Builder, r *reponseFinale, e entree) {
 
 // ---- captures --------------------------------------------------------------
 
-func parent(pid int) int {
-	brut, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return 0
-	}
-	s := string(brut)
-	champs := strings.Fields(s[strings.LastIndexByte(s, ')')+1:])
-	if len(champs) < 2 {
-		return 0
-	}
-	p, _ := strconv.Atoi(champs[1])
-	return p
+// guet attend la prochaine capture d'écran de l'utilisateur, faite avec son propre
+// raccourci : elle arrive dans le presse-papiers.
+type guet struct {
+	ep    *Episode
+	idee  int    // index de l'idée à illustrer, -1 si aucune
+	avant []byte // image déjà dans le presse-papiers au départ
+	lit   bool   // une lecture est en cours
 }
 
-// capturer photographie la fenêtre du terminal suivi. Elle refuse si la fenêtre
-// n'est pas à l'écran : grim prendrait alors autre chose à sa place.
-func capturer(e *Episode) (string, error) {
-	pid := 0
-	for _, s := range sessionsOuvertes() {
-		if s.Historique == e.Historique {
-			pid = s.PID
-		}
+// imageCopiee rend l'image du presse-papiers, ou rien s'il contient autre chose.
+func imageCopiee() []byte {
+	ctx, fin := context.WithTimeout(context.Background(), 3*time.Second)
+	defer fin()
+	brut, err := exec.CommandContext(ctx, "wl-paste", "--type", "image/png").Output()
+	if err != nil || !bytes.HasPrefix(brut, []byte("\x89PNG")) {
+		return nil
 	}
-	if pid == 0 {
-		return "", fmt.Errorf("la session suivie est fermée")
+	return brut
+}
+
+// regarder range l'image si elle est nouvelle, et rend son nom.
+func (g *guet) regarder() (string, error) {
+	brut := imageCopiee()
+	if brut == nil || bytes.Equal(brut, g.avant) {
+		return "", nil
 	}
-	var fenetres []struct {
-		PID       int
-		At, Size  [2]int
-		Workspace struct{ ID int }
-	}
-	var ecrans []struct {
-		ActiveWorkspace struct{ ID int }
-	}
-	for nom, dest := range map[string]any{"clients": &fenetres, "monitors": &ecrans} {
-		brut, err := exec.Command("hyprctl", nom, "-j").Output()
-		if err != nil || json.Unmarshal(brut, dest) != nil {
-			return "", fmt.Errorf("hyprctl ne répond pas")
-		}
-	}
-	visibles := map[int]bool{}
-	for _, x := range ecrans {
-		visibles[x.ActiveWorkspace.ID] = true
-	}
-	for p := pid; p > 1; p = parent(p) {
-		for _, f := range fenetres {
-			if f.PID != p {
-				continue
-			}
-			if !visibles[f.Workspace.ID] {
-				return "", fmt.Errorf("le terminal suivi est sur un autre bureau")
-			}
-			nom := time.Now().Format("150405") + ".png"
-			zone := fmt.Sprintf("%d,%d %dx%d", f.At[0], f.At[1], f.Size[0], f.Size[1])
-			if out, err := exec.Command("grim", "-g", zone, filepath.Join(e.Dossier, "images", nom)).CombinedOutput(); err != nil {
-				return "", fmt.Errorf("grim : %s", tronquer(string(out), 100))
-			}
-			return nom, nil
-		}
-	}
-	return "", fmt.Errorf("fenêtre du terminal suivi introuvable")
+	nom := time.Now().Format("150405") + ".png"
+	return nom, ecrire(filepath.Join(g.ep.Dossier, "images", nom), brut)
 }
