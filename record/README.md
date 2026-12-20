@@ -9,13 +9,19 @@ claude-record
 
 | Étape | Ce qui se passe |
 |---|---|
-| 1 Carnet | après chaque réponse de la session suivie, il note des idées et capture parfois le terminal |
+| 1 Carnet | tu travailles ; à la fin, `n` analyse toute la session en un seul appel et note les idées |
 | 2 Écriture | il propose des angles, pose ses questions, écrit le script avec toi |
 | 3 Tournage | tu filmes à la webcam (`f`) ou tu déposes tes fichiers dans `prises/` ; la liste se coche |
 | 4 Montage | il transcrit tes prises, choisit les phrases et les images, sous-titre ; tu donnes tes retours, il recommence |
 | 5 Validé | rien n'est publié |
 
 `tab` et `maj+tab` changent d'étape. La souris marche aussi. Claude n'est appelé que dans les étapes 1, 2 et 4.
+
+## Le carnet
+
+Pendant que tu travailles, rien n'est envoyé à Claude : Claude Code garde déjà l'historique de la session. `c` capture le terminal, `a` note une idée. À la fin, `n` envoie tes messages, les échecs et la réponse finale de chaque échange (jusqu'au premier `---`). Les captures sont rattachées aux idées d'après leur heure. Tu peux relancer `n` plus tard : seule la suite est lue.
+
+Claude Code efface ses vieux historiques (30 jours par défaut) : lance l'analyse avant.
 
 ## Filmer
 
