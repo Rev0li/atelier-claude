@@ -308,7 +308,7 @@ func fermerApercu(cmd *exec.Cmd) {
 type tournage struct {
 	ep       *Episode
 	prise    Prise
-	cam      string // vide pour une voix off
+	cam      string // vide pour une voix off sans webcam
 	camNom   string
 	micros   []Micro
 	micro    int
@@ -323,8 +323,9 @@ type tournage struct {
 	range_   sync.Mutex
 }
 
-// sonSeul : une prise dont le nom contient « voix » n'a pas besoin de la caméra.
-func sonSeul(p Prise) bool { return strings.Contains(strings.ToLower(p.Nom), "voix") }
+// voixOff : une prise dont le nom contient « voix ». Elle est filmée aussi, pour
+// les plans de coupe, mais le son suffit si la webcam manque.
+func voixOff(p Prise) bool { return strings.Contains(strings.ToLower(p.Nom), "voix") }
 
 func nouveauTournage(e *Episode, p Prise) (*tournage, error) {
 	if p.Nom == "" || filepath.Base(p.Nom) != p.Nom || strings.HasPrefix(p.Nom, ".") {
@@ -334,10 +335,8 @@ func nouveauTournage(e *Episode, p Prise) (*tournage, error) {
 	if len(f.micros) == 0 {
 		return nil, fmt.Errorf("aucun micro trouvé")
 	}
-	if !sonSeul(p) {
-		if f.cam, f.camNom = camera(); f.cam == "" {
-			return nil, fmt.Errorf("webcam introuvable : vérifie son câble USB")
-		}
+	if f.cam, f.camNom = camera(); f.cam == "" && !voixOff(p) {
+		return nil, fmt.Errorf("webcam introuvable : vérifie son câble USB")
 	}
 	voulu := f.reglages.Micro
 	for range 2 {
