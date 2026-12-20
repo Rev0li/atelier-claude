@@ -45,6 +45,10 @@ type Decoupage struct {
 
 	Illustrations []Illustration `json:"illustrations"`
 	Miniature     Miniature      `json:"miniature"`
+
+	Musique   Musique    `json:"musique"`
+	Bruitages []Bruitage `json:"bruitages"`
+	Lecons    []string   `json:"lecons,omitempty"` // ce qu'il faut retenir pour les épisodes suivants
 }
 
 const tacheMontage = `ÉTAPE MONTAGE. Il te délègue entièrement le montage : il ne veut plus en faire. Tu es monteur et réalisateur, et tu réponds du résultat. Prends le temps de réfléchir ; la qualité passe avant la vitesse. Un programme coupe, zoome, sous-titre et assemble selon ton découpage.
@@ -82,13 +86,17 @@ illustrations : les animations que tu fais dessiner, ou redessiner. nom : court,
 miniature : l'image de couverture, hors de la vidéo. Champs vides, sauf s'il en demande une ou veut la changer. Le programme la dessine, toujours avec la même mise en page simple : titre en 3 à 6 mots, sous_titre en 8 mots au plus, image fixe existante (« images/nom.png », jamais .html) ou vide. Des mots à lui, simples et sincères, sans accroche racoleuse, émoji ni majuscules partout : elle ne doit pas avoir l'air faite par une IA. N'utilise jamais illustrations pour cela. S'il ne demande que la miniature, rends plans vide : la vidéo ne change pas.
 corrections : mots mal transcrits à corriger dans les sous-titres (lu : tel qu'écrit, juste : la bonne graphie).
 Le son est nettoyé, égalisé et remis à niveau par le programme. S'il entend encore du bruit, dis-le simplement, sans lui demander de le traiter.
-reponse : 70 mots au plus, texte simple, car c'est lu à voix haute. Avec des questions : une phrase qui dit ton idée pour la vidéo. Sinon : ce que raconte cette version, ce que tu as changé, et ce qui reste imparfait. Applique tous ses retours ; signale seulement ce qui est impossible (musique, effets sonores, phrase qu'il n'a pas dite) avec quoi faire à la place.`
+musique : un fond sous sa voix, pris dans la bibliothèque (SONS DISPONIBLES). nom : vide pour aucune musique. Le programme la baisse sous la voix ; volume : 0 d'habitude, en dB de -12 à 6 s'il la trouve trop forte ou trop faible. jusqua : le numéro du plan (à partir de 1) où elle s'arrête, souvent la phrase de fin, pour la laisser seule ; 0 pour aller jusqu'au bout.
+bruitages : de petits sons qui soulignent un geste à l'écran ; ils allègent le ton. son : nom exact d'un bruitage. plan : numéro du plan, à partir de 1. mot : un mot de ce plan, tel qu'écrit, où le son tombe ; vide pour le début du plan. decalage : secondes ajoutées, de -1 à 3, pour tomber sur un instant d'animation (un clic, une case cochée). Peu et justes : un son pour un mouvement qu'on voit, jamais sur chaque coupe.
+Tant que vos échanges et ses goûts appris ne disent rien du son, demande-lui une fois son goût (musique ou non, quel style, bruitages ou non) dans tes questions.
+lecons : ce qui vaudra aussi pour ses prochains épisodes, appris de ses réponses et de ses retours : un goût, un refus, une habitude (« musique posée plutôt que joyeuse », « garder les clins d'œil de fin »). Une phrase courte chacune, ni détail propre à cet épisode ni ce qui est déjà dans ses goûts appris. Souvent vide.
+reponse : 70 mots au plus, texte simple, car c'est lu à voix haute. Avec des questions : une phrase qui dit ton idée pour la vidéo. Sinon : ce que raconte cette version, ce que tu as changé, et ce qui reste imparfait. Applique tous ses retours ; signale seulement ce qui est impossible (phrase qu'il n'a pas dite, son absent de la bibliothèque) avec quoi faire à la place.`
 
-const schemaMontage = `{"type":"object","additionalProperties":false,"required":["reponse","questions","plans","corrections","illustrations","miniature"],"properties":{"reponse":{"type":"string"},"questions":{"type":"array","maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["question","options"],"properties":{"question":{"type":"string"},"options":{"type":"array","maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["texte","image"],"properties":{"texte":{"type":"string"},"image":{"type":"string"}}}}}}},"plans":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["prise","phrases","debut_a","fin_apres","vitesse","image","zone","zone_fin","depart","titre","sous_titre"],"properties":{"prise":{"type":"string"},"phrases":{"type":"array","items":{"type":"integer"}},"debut_a":{"type":"string"},"fin_apres":{"type":"string"},"vitesse":{"type":"number"},"image":{"type":"string"},"zone":{"type":"array","maxItems":4,"items":{"type":"integer"}},"zone_fin":{"type":"array","maxItems":4,"items":{"type":"integer"}},"depart":{"type":"number"},"titre":{"type":"string"},"sous_titre":{"type":"string"}}}},"corrections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["lu","juste"],"properties":{"lu":{"type":"string"},"juste":{"type":"string"}}}},"illustrations":{"type":"array","maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["nom","description"],"properties":{"nom":{"type":"string"},"description":{"type":"string"}}}},"miniature":{"type":"object","additionalProperties":false,"required":["titre","sous_titre","image"],"properties":{"titre":{"type":"string"},"sous_titre":{"type":"string"},"image":{"type":"string"}}}}}`
+const schemaMontage = `{"type":"object","additionalProperties":false,"required":["reponse","questions","plans","corrections","illustrations","miniature","musique","bruitages","lecons"],"properties":{"reponse":{"type":"string"},"questions":{"type":"array","maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["question","options"],"properties":{"question":{"type":"string"},"options":{"type":"array","maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["texte","image"],"properties":{"texte":{"type":"string"},"image":{"type":"string"}}}}}}},"plans":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["prise","phrases","debut_a","fin_apres","vitesse","image","zone","zone_fin","depart","titre","sous_titre"],"properties":{"prise":{"type":"string"},"phrases":{"type":"array","items":{"type":"integer"}},"debut_a":{"type":"string"},"fin_apres":{"type":"string"},"vitesse":{"type":"number"},"image":{"type":"string"},"zone":{"type":"array","maxItems":4,"items":{"type":"integer"}},"zone_fin":{"type":"array","maxItems":4,"items":{"type":"integer"}},"depart":{"type":"number"},"titre":{"type":"string"},"sous_titre":{"type":"string"}}}},"corrections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["lu","juste"],"properties":{"lu":{"type":"string"},"juste":{"type":"string"}}}},"illustrations":{"type":"array","maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["nom","description"],"properties":{"nom":{"type":"string"},"description":{"type":"string"}}}},"miniature":{"type":"object","additionalProperties":false,"required":["titre","sous_titre","image"],"properties":{"titre":{"type":"string"},"sous_titre":{"type":"string"},"image":{"type":"string"}}},"musique":{"type":"object","additionalProperties":false,"required":["nom","volume","jusqua"],"properties":{"nom":{"type":"string"},"volume":{"type":"number"},"jusqua":{"type":"integer"}}},"bruitages":{"type":"array","maxItems":30,"items":{"type":"object","additionalProperties":false,"required":["son","plan","mot","decalage"],"properties":{"son":{"type":"string"},"plan":{"type":"integer"},"mot":{"type":"string"},"decalage":{"type":"number"}}}},"lecons":{"type":"array","maxItems":5,"items":{"type":"string"}}}}`
 
 const demandeRelecture = `VOICI TA VERSION MONTÉE. Ouvre chaque planche avec Read et critique-la comme un spectateur exigeant, puis comme lui, ses retours en tête.
 Pour chaque plan : l'image montre-t-elle ce qui est dit à cet instant ? Est-elle assez grande et bien cadrée pour être lue sur un téléphone ? Une étiquette, un cadre ou un texte est-il faux, coupé, flouté ou caché ? Le même plan traîne-t-il ? Chacune de ses remarques est-elle vraiment traitée, partout ?
-S'il reste un défaut réel, rends le découpage complet corrigé ; illustrations : seulement celles à redessiner, avec ce qui n'allait pas. Si tout est bon, rends plans vide. Plus de questions à ce stade. reponse : le compte rendu final pour lui.
+S'il reste un défaut réel, rends le découpage complet corrigé ; illustrations : seulement celles à redessiner, avec ce qui n'allait pas. Les sons ne s'entendent pas sur les planches : vérifie seulement que chaque bruitage tombe sur un geste visible. Si tout est bon, rends plans vide. Plus de questions à ce stade. reponse : le compte rendu final pour lui.
 
 `
 
@@ -172,6 +180,7 @@ func monter(ctx context.Context, e *Episode, version int, retours, reponses stri
 			return r, err
 		}
 	}
+	lecons := d.Lecons
 	duree, err := realiser(ctx, e, voix, d, version)
 	if err != nil {
 		return r, err
@@ -196,7 +205,7 @@ func monter(ctx context.Context, e *Episode, version int, retours, reponses stri
 			reponse = d.Reponse
 			break
 		}
-		d.Miniature = bonne.Miniature
+		d.Miniature, d.Lecons = bonne.Miniature, lecons
 		if verifier(e, voix, d) != nil {
 			break
 		}
@@ -209,10 +218,15 @@ func monter(ctx context.Context, e *Episode, version int, retours, reponses stri
 	if err := ctx.Err(); err != nil {
 		return r, err
 	}
-	bonne.Reponse = reponse
+	bonne.Reponse, bonne.Lecons = reponse, lecons
 	brut, _ := json.MarshalIndent(bonne, "", "  ")
 	_ = ecrire(filepath.Join(e.Dossier, "montage", fmt.Sprintf("v%d.json", version)), brut)
 	texte := fmt.Sprintf("%s\n\nDurée : %.0f secondes.", reponse, duree)
+	if err := retenir(lecons); err != nil {
+		texte += "\n\nCe que j'ai appris n'a pas pu être noté : " + err.Error()
+	} else if len(lecons) > 0 {
+		texte += "\n\nJe retiens pour la suite : " + strings.Join(lecons, " ; ")
+	}
 	if !bonne.Miniature.vide() {
 		// Une miniature ratée ne fait pas perdre la vidéo.
 		if err := dessinerMiniature(ctx, e, bonne.Miniature); err != nil {
@@ -267,6 +281,7 @@ func demandeMontage(e *Episode, voix map[string][]Phrase, images, retours string
 		}
 	}
 	b.WriteString("\nIMAGES DISPONIBLES, avec la vue à ouvrir avec Read :\n" + images + "\n")
+	b.WriteString("\nSONS DISPONIBLES :\n" + texteSons() + "\n")
 	if len(e.Echanges) > 0 {
 		b.WriteString("\nVOS ÉCHANGES DEPUIS LE DÉBUT :\n")
 		for _, r := range e.Echanges {
@@ -336,7 +351,7 @@ func verifier(e *Episode, voix map[string][]Phrase, d Decoupage) error {
 			}
 		}
 	}
-	return nil
+	return verifierSons(decouper(e, voix, d), d)
 }
 
 // dessinerTout crée les animations demandées, en même temps.
@@ -625,10 +640,13 @@ func assembler(ctx context.Context, e *Episode, voix map[string][]Phrase, d Deco
 	relatif := strings.NewReplacer(`\`, `\\`, `'`, `\'`, ":", `\:`, ",", `\,`).Replace(ass)
 	sortie := filepath.Join(dossier, fmt.Sprintf("v%d.mp4", version))
 	provisoire := filepath.Join(tmp, "video.mp4")
+	sons, mix := mixage(l, d, float64(images)/ips)
+	filtre := "[0:v]subtitles=filename=" + relatif + "[v];" +
+		"[0:a]acompressor=threshold=-24dB:ratio=3:attack=8:release=120:makeup=4,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000,aformat=channel_layouts=stereo[voix];" + mix
 	rendre := func(encodeur ...string) error {
-		a := append([]string{"-v", "error", "-f", "concat", "-safe", "0", "-i", filepath.Join(tmp, "liste.txt"),
-			"-vf", "subtitles=filename=" + relatif,
-			"-af", "acompressor=threshold=-24dB:ratio=3:attack=8:release=120:makeup=4,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000"}, encodeur...)
+		a := append(append([]string{"-v", "error", "-f", "concat", "-safe", "0", "-i", filepath.Join(tmp, "liste.txt")}, sons...),
+			"-filter_complex", filtre, "-map", "[v]", "-map", "[a]")
+		a = append(a, encodeur...)
 		_, err := commandeFfmpeg(ctx, append(a, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-movflags", "+faststart", provisoire)...)
 		return err
 	}
