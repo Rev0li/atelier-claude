@@ -40,7 +40,12 @@ func (m *modele) filmer() tea.Cmd {
 		m.annoncer("✗ Demande d'abord la liste des prises au réalisateur, à l'étape Écriture")
 		return nil
 	}
-	f, err := nouveauTournage(m.ep, m.ep.Prises[m.sel])
+	p := m.ligneChoisie().prise
+	if p == nil {
+		m.annoncer("✗ Choisis une prise dans la liste pour filmer")
+		return nil
+	}
+	f, err := nouveauTournage(m.ep, *p)
 	if err != nil {
 		m.annoncer("✗ " + err.Error())
 		return nil
@@ -272,46 +277,71 @@ func (m *modele) corpsFilm(l, h int) string {
 	return lipgloss.JoinHorizontal(lipgloss.Top, cadre(b.String(), g, h, 0, false), cadre(m.ep.script(), l-g, h, m.defileD, false))
 }
 
-// corpsTournage : la liste des prises, le détail de celle choisie, et le script.
+// corpsTournage : les prises et les visuels, le détail de la ligne choisie, et le script.
 func (m *modele) corpsTournage(l, h int) string {
 	e, g := m.ep, m.largeurGauche()
-	if len(e.Prises) == 0 {
-		return lipgloss.JoinHorizontal(lipgloss.Top, cadre(styleDiscret.Render("Pas de liste de prises. Demande-la au réalisateur, à l'étape Écriture."), g, h, 0, false),
-			cadre(e.script(), l-g, h, m.defileD, false))
+	droite := e.script()
+	if e.NoteVisuels != "" {
+		droite = styleTitre.Render("Réalisateur") + "\n" + e.NoteVisuels + "\n\n" + droite
 	}
+	toutes := e.lignesTournage()
+	if len(toutes) == 0 {
+		return lipgloss.JoinHorizontal(lipgloss.Top, cadre(styleDiscret.Render("Pas de liste de prises. Demande-la au réalisateur, à l'étape Écriture."), g, h, 0, false),
+			cadre(droite, l-g, h, m.defileD, false))
+	}
+	m.sel = min(m.sel, len(toutes)-1)
 	var lignes []string
-	for _, p := range e.Prises {
-		marque := "○ "
-		if e.prisePrete(p) != "" {
-			marque = "✓ "
+	for _, x := range toutes {
+		switch {
+		case x.prise != nil && e.prisePrete(*x.prise) != "":
+			lignes = append(lignes, "✓ "+x.prise.Nom)
+		case x.prise != nil:
+			lignes = append(lignes, "○ "+x.prise.Nom)
+		case x.capture != nil:
+			lignes = append(lignes, "○ capture : "+x.capture.Nom)
+		default:
+			lignes = append(lignes, "▣ "+x.image)
 		}
-		lignes = append(lignes, marque+p.Nom)
 	}
 	haut := m.hauteurListe()
-	p := e.Prises[m.sel]
-	t := styleNom.Render(p.Nom) + "\n" + p.Quoi + "\n\n"
-	if f := e.prisePrete(p); f != "" {
-		t += styleOK.Render("✓ prises/" + f)
-	} else if sonSeul(p) {
-		t += styleAttente.Render("○ à enregistrer, son seul")
-	} else {
-		t += styleAttente.Render("○ à filmer")
+	var t string
+	switch x := toutes[m.sel]; {
+	case x.prise != nil:
+		p := *x.prise
+		t = styleNom.Render(p.Nom) + "\n" + p.Quoi + "\n\n"
+		if f := e.prisePrete(p); f != "" {
+			t += styleOK.Render("✓ prises/" + f)
+		} else if sonSeul(p) {
+			t += styleAttente.Render("○ à enregistrer, son seul")
+		} else {
+			t += styleAttente.Render("○ à filmer")
+		}
+		t += "\n\n" + styleDiscret.Render("Filme ici, ou dépose un fichier du même nom dans prises/.")
+	case x.capture != nil:
+		t = styleNom.Render(x.capture.Nom) + "\n" + x.capture.Quoi + "\n\n" + styleAttente.Render("○ capture à faire") +
+			"\n\n" + styleDiscret.Render("Appuie sur c, puis fais ta capture d'écran habituelle.")
+	default:
+		t = styleNom.Render(x.image) + "\n\n" + styleDiscret.Render("Entrée pour regarder, r pour demander un changement.")
 	}
-	t += "\n\n" + styleDiscret.Render(fmt.Sprintf("Filme ici, ou dépose un fichier du même nom dans prises/. %d image(s) dans images/.", len(e.fichiers("images"))))
 	gauche := lipgloss.JoinVertical(lipgloss.Left, m.listeHaute(lignes, g, haut), cadre(t, g, h-haut, 0, false))
-	return lipgloss.JoinHorizontal(lipgloss.Top, gauche, cadre(e.script(), l-g, h, m.defileD, false))
+	return lipgloss.JoinHorizontal(lipgloss.Top, gauche, cadre(droite, l-g, h, m.defileD, false))
 }
 
-// revoir ouvre la prise choisie.
+// revoir ouvre la prise ou l'image choisie.
 func (m *modele) revoir() tea.Cmd {
-	if len(m.ep.Prises) == 0 {
-		return nil
+	x := m.ligneChoisie()
+	switch {
+	case x.image != "":
+		return m.voirImage(x.image)
+	case x.capture != nil:
+		m.annoncer("✗ Cette capture n'est pas encore faite : c pour la faire")
+	case x.prise != nil:
+		f := m.ep.prisePrete(*x.prise)
+		if f == "" {
+			m.annoncer("✗ Cette prise n'est pas encore faite")
+			return nil
+		}
+		ouvrir(filepath.Join(m.ep.Dossier, "prises", f))
 	}
-	f := m.ep.prisePrete(m.ep.Prises[m.sel])
-	if f == "" {
-		m.annoncer("✗ Cette prise n'est pas encore faite")
-		return nil
-	}
-	ouvrir(filepath.Join(m.ep.Dossier, "prises", f))
 	return nil
 }

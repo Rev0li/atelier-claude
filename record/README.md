@@ -11,11 +11,11 @@ claude-record
 |---|---|
 | 1 Carnet | tu travailles ; à la fin, `n` analyse toute la session en un seul appel et note les idées |
 | 2 Écriture | il propose des angles, pose ses questions, écrit le script avec toi |
-| 3 Tournage | tu filmes à la webcam (`f`) ou tu déposes tes fichiers dans `prises/` ; la liste se coche |
+| 3 Tournage | tu filmes à la webcam (`f`) ou tu déposes tes fichiers dans `prises/` ; le réalisateur prépare les visuels (`v`) ; la liste se coche |
 | 4 Montage | il transcrit tes prises, choisit les phrases et les images, sous-titre ; tu donnes tes retours, il recommence |
 | 5 Validé | rien n'est publié |
 
-`tab` et `maj+tab` changent d'étape. La souris marche aussi. Claude n'est appelé que dans les étapes 1, 2 et 4.
+`tab` et `maj+tab` changent d'étape. La souris marche aussi. Claude n'est appelé que dans les étapes 1 et 2, au montage, et au tournage quand tu demandes des visuels.
 
 ## Le carnet
 
@@ -28,6 +28,10 @@ Claude Code efface ses vieux historiques (30 jours par défaut) : lance l'analys
 `f` ouvre le cadrage : rien n'est enregistré avant `entrée`, puis trois secondes de compte à rebours. L'aperçu est en miroir et montre le cadre vertical du montage ; `v` le masque pendant la prise. `m` change de micro, `+` et `-` règlent son volume, `r` redresse l'image si la webcam est posée sur le côté. Une prise dont le nom contient « voix » n'enregistre que le son.
 
 Refaire une prise garde la précédente dans `prises/anciennes/`. Les réglages sont dans `~/.config/claude-record.json`.
+
+## Les visuels
+
+Au tournage, `v` demande au réalisateur ce qui manque à l'image pour les passages en voix off. Il dessine jusqu'à trois animations, et ajoute à la liste les vraies captures d'écran que tu dois faire : choisis-en une, `c`, puis ta capture habituelle. `entrée` montre un visuel, `r` en demande un nouveau ou un changement. Le montage s'en sert ensuite, recalés sur ta vraie voix.
 
 ## Le montage
 
@@ -61,6 +65,7 @@ Sur l'accueil, `d` deux fois met un épisode entier à la corbeille du bureau ; 
 | `paroles.go` | la transcription des prises, découpée aux silences |
 | `montage.go` | le découpage demandé à Claude, les coupes et les sous-titres |
 | `illustrations.go`, `chrome.go` | les animations, et le navigateur qui les filme |
+| `visuels.go` | les visuels préparés au tournage, et la liste de cette étape |
 | `miniature.go` | la miniature et sa mise en page |
 | `episode.go` | les fichiers d'un épisode |
 | `tui.go` | l'interface |

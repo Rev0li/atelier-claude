@@ -196,6 +196,7 @@ func resumer(b *strings.Builder, r *reponseFinale, e entree) {
 // raccourci : elle arrive dans le presse-papiers.
 type guet struct {
 	ep    *Episode
+	nom   string // nom voulu, sans extension ; vide : l'heure
 	idee  int    // index de l'idée à illustrer, -1 si aucune
 	avant []byte // image déjà dans le presse-papiers au départ
 	lit   bool   // une lecture est en cours
@@ -219,5 +220,8 @@ func (g *guet) regarder() (string, error) {
 		return "", nil
 	}
 	nom := time.Now().Format("150405") + ".png"
+	if g.nom != "" {
+		nom = g.nom + ".png"
+	}
 	return nom, ecrire(filepath.Join(g.ep.Dossier, "images", nom), brut)
 }

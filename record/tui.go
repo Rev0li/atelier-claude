@@ -49,6 +49,16 @@ type (
 		texte   string
 		err     error
 	}
+	msgVisuels struct {
+		ep       *Episode
+		reponse  string
+		captures []Prise
+		err      error
+	}
+	msgApercu struct {
+		video string
+		err   error
+	}
 	msgEdite struct{ err error }
 )
 
@@ -190,7 +200,14 @@ func (m *modele) guetter() {
 		return
 	}
 	g := &guet{ep: m.ep, idee: -1, avant: imageCopiee()}
-	if c := m.ep.Carnet; len(c) > 0 && c[m.sel].Fichier == "" {
+	if m.ep.Etape == etapeTournage {
+		c := m.ligneChoisie().capture
+		if c == nil {
+			m.annoncer("Choisis une capture à faire (○) dans la liste")
+			return
+		}
+		g.nom = c.Nom
+	} else if c := m.ep.Carnet; len(c) > 0 && c[m.sel].Fichier == "" {
 		g.idee = m.sel
 	}
 	m.guet = g
@@ -287,6 +304,15 @@ func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sauver(e)
 		}
 		m.annoncer("✓ Capture images/" + msg.nom)
+	case msgVisuels:
+		m.recevoirVisuels(msg)
+	case msgApercu:
+		if msg.err != nil {
+			m.annoncer("✗ Aperçu : " + msg.err.Error())
+			break
+		}
+		m.annonce = ""
+		ouvrir(msg.video)
 	case msgMontage:
 		m.occupe = ""
 		switch {
@@ -443,7 +469,7 @@ func (m *modele) taille() int { // nombre de lignes choisissables
 	case m.ep.Etape == etapeCarnet:
 		return len(m.ep.Carnet)
 	case m.ep.Etape == etapeTournage:
-		return len(m.ep.Prises)
+		return len(m.ep.lignesTournage())
 	}
 	return 0
 }
@@ -485,9 +511,9 @@ func (m *modele) touche(msg tea.KeyMsg) tea.Cmd {
 		m.defileD += 5
 		return nil
 	case "q":
-		if strings.HasPrefix(m.occupe, "monte") && confirme != "q" {
+		if (strings.HasPrefix(m.occupe, "monte") || strings.HasPrefix(m.occupe, "prépare")) && confirme != "q" {
 			m.confirme = "q"
-			m.annoncer("Un montage est en cours et serait perdu : q encore une fois pour quitter")
+			m.annoncer("Un travail est en cours et serait perdu : q encore une fois pour quitter")
 			return nil
 		}
 		return tea.Quit
@@ -614,8 +640,21 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 			return m.filmer()
 		case "enter":
 			return m.revoir()
+		case "c":
+			m.guetter()
+		case "v":
+			return m.lancerVisuels("")
+		case "r":
+			if m.occupe != "" {
+				m.annoncer("Le réalisateur " + m.occupe + ", encore un instant")
+				return nil
+			}
+			if f := m.ligneChoisie().image; f != "" {
+				return m.ouvrirSaisie("À changer dans " + f + ", ou visuel à créer : ")
+			}
+			return m.ouvrirSaisie("Visuel à créer : ")
 		case "o":
-			ouvrir(filepath.Join(e.Dossier, "prises"))
+			ouvrir(filepath.Join(e.Dossier, map[bool]string{true: "prises", false: "images"}[m.ligneChoisie().prise != nil]))
 		case "e":
 			return m.editer()
 		}
@@ -701,6 +740,9 @@ func (m *modele) toucheSaisie(msg tea.KeyMsg, t string) tea.Cmd {
 			m.defile = 0
 			m.sauver(e)
 			return m.parler()
+		case etapeTournage:
+			m.fermerSaisie()
+			return m.lancerVisuels(texte)
 		case etapeMontage:
 			m.fermerSaisie()
 			return m.lancerMontage(texte)
@@ -765,8 +807,20 @@ func (m *modele) boutons() []bouton {
 		return []bouton{{"Envoyer", "enter", true}, {"Modifier le script", "ctrl+e", false}, {voix, "ctrl+v", false},
 			{"Tournage", "tab", false}, {"Accueil", "esc", false}}
 	case etapeTournage:
-		return []bouton{{"Filmer", "f", true}, {"Revoir", "enter", false}, {"Montage", "tab", false}, {"Ouvrir le dossier", "o", false},
-			{"Modifier le script", "e", false}, {"Accueil", "esc", false}}
+		// L'action principale dépend de la ligne choisie.
+		var l []bouton
+		switch x := m.ligneChoisie(); {
+		case m.guet != nil:
+			l = []bouton{{"Annuler la capture", "c", true}}
+		case x.capture != nil:
+			l = []bouton{{"Capturer", "c", true}}
+		case x.image != "":
+			l = []bouton{{"Regarder", "enter", true}}
+		default:
+			l = []bouton{{"Filmer", "f", true}, {"Revoir", "enter", false}}
+		}
+		return append(l, bouton{"Créer les visuels", "v", false}, bouton{"Demander un visuel", "r", false}, bouton{"Montage", "tab", false},
+			bouton{"Ouvrir le dossier", "o", false}, bouton{"Modifier le script", "e", false}, bouton{"Accueil", "esc", false})
 	case etapeMontage:
 		if m.ep.Version == 0 {
 			return []bouton{{"Monter", "m", true}, {"Ouvrir les prises", "o", false}, {"Accueil", "esc", false}}
@@ -892,7 +946,7 @@ func (m *modele) premier() int { return max(m.sel-(m.hauteurListe()-2)+1, 0) }
 func (m *modele) hauteurListe() int {
 	h := m.hauteurCorps()
 	if m.ecran == ecranEpisode && m.ep.Etape == etapeTournage {
-		return min(len(m.ep.Prises)+2, h/2)
+		return min(max(m.taille(), 1)+2, h/2)
 	}
 	return h
 }
