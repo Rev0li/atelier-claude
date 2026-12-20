@@ -14,7 +14,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-var modele_ = "sonnet"
+var modele_ = "opus"
 
 func main() {
 	flag.StringVar(&modele_, "modele", modele_, "modèle Claude utilisé par le réalisateur")

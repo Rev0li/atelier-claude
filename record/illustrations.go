@@ -20,6 +20,7 @@ type Illustration struct {
 }
 
 const tacheIllustration = `ÉTAPE ILLUSTRATION. Tu dessines une animation pour une vidéo verticale, en une page HTML autonome.
+Avant de coder, ouvre avec Read la vue de chaque image que tu vas intégrer : sa grille donne les positions en pixels de l'original. Calcule tes cadrages et tes cadres à partir de ces positions, jamais au hasard.
 Contrat technique :
 - La page fait 1080x1920. Elle définit dessiner(t, duree), appelée pour chaque image avec t en secondes, de 0 à duree. Tout l'affichage dépend seulement de t : ni animation ou transition CSS, ni setTimeout, ni requestAnimationFrame, ni hasard. La même valeur de t donne toujours la même image.
 - Rien à charger de l'extérieur. Une image existante s'insère avec src="{{images/nom.png}}" (chemin exact de la liste) ; ses dimensions sont données.
@@ -27,6 +28,7 @@ Contrat technique :
 Mise en page :
 - Tout le contenu utile entre y=230 et y=1300 et entre x=50 et x=1030 : le bas est aux sous-titres, le haut au titre. Le fond couvre toute la page.
 - Rien ne se chevauche ni ne déborde par accident. Peu d'éléments, grands, lisibles sur un téléphone : 34 px au moins pour un texte qui doit se lire. N'écris pas les sous-titres.
+- Une capture doit être cadrée sur la partie dont on parle, assez grande pour être lue, et jamais coupée au milieu d'un mot. Un cadre ou une flèche tombe exactement sur ce qu'il désigne.
 - Commence par un état déjà lisible dès t=0, puis un mouvement continu avec des départs et arrivées doux. Une seule idée claire, compréhensible sans le son.
 Style de la vidéo : fond #14151c, cadres fins #575d78 à coins arrondis, texte #e6e8ef en "JetBrainsMono Nerd Font", monospace ; rose #ff87d7 pour l'onglet ou le bouton actif (texte noir) ; bleu #00afff pour les titres ; gris #808080 ; vert #00d787 ; rouge #e5484d pour un refus. Grands titres en Montserrat gras.
 claude-record est une interface de terminal : en-tête « 🎬 claude-record », onglets « 1 Carnet  2 Écriture  3 Tournage  4 Montage  5 Validé », un cadre, et en bas une rangée de boutons rectangulaires sur fond #3a3a3a comme « Capture [c] ».
@@ -35,7 +37,7 @@ html : la page complète.`
 const schemaIllustration = `{"type":"object","additionalProperties":false,"required":["html"],"properties":{"html":{"type":"string"}}}`
 
 const tacheRelecture = tacheIllustration + `
-Avec Read, regarde la planche indiquée : six instants de ton animation, dans l'ordre, de gauche à droite. Cherche ce qui se voit : textes coupés, chevauchements, éléments hors cadre, vides, animation sans effet, idée peu claire. Si tout va bien, rends html vide. Sinon rends la page complète corrigée.`
+Avec Read, regarde la planche indiquée : six instants de ton animation, dans l'ordre, de gauche à droite. Regarde-la comme un spectateur sur son téléphone. Cherche ce qui se voit : capture trop petite ou mal cadrée, cadre à côté de sa cible, zone floutée mise en avant, textes coupés, chevauchements, éléments hors cadre, vides, animation sans effet, idée peu claire. Si tout va bien, rends html vide. Sinon rends la page complète corrigée.`
 
 var nomIllustration = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,50}$`)
 
@@ -113,7 +115,7 @@ func planche(ctx context.Context, e *Episode, html, sortie string, duree float64
 	}
 	defer c.fermer()
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-i", "-",
-		"-vf", "scale=432:-1,tile=3x2:padding=12:color=white", "-frames:v", "1", "-update", "1", sortie)
+		"-vf", "scale=600:-1,tile=3x2:padding=12:color=white", "-frames:v", "1", "-update", "1", sortie)
 	entree, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -138,7 +140,9 @@ func dessiner(ctx context.Context, e *Episode, i Illustration, voix string, dure
 	fmt.Fprintf(&b, "À DESSINER : %s\n\nDurée : %.1f secondes.\n\nLA VOIX PENDANT CE PLAN (instant, mot) :\n%s\n\nIMAGES EXISTANTES :\n", i.Description, duree, voix)
 	for _, f := range e.fichiers("images") {
 		if !estAnimation(f) && !estVideo(f) {
-			fmt.Fprintf(&b, "images/%s (%s)\n", f, dimensions(filepath.Join(e.Dossier, "images", f)))
+			if l, err := vue(ctx, e, "images/"+f); err == nil {
+				b.WriteString(l + "\n")
+			}
 		}
 	}
 	if avant, err := os.ReadFile(fichier); err == nil {
@@ -151,7 +155,7 @@ func dessiner(ctx context.Context, e *Episode, i Illustration, voix string, dure
 	bonne := ""
 	for essai := 0; essai < 2 && bonne == ""; essai++ {
 		page.Html = ""
-		if err := demander(ctx, e.Dossier, tacheIllustration, demande, schemaIllustration, &page); err != nil {
+		if err := demanderAvec(ctx, e.Dossier, tacheIllustration, demande, schemaIllustration, moyens{regarder: true, effort: "high"}, &page); err != nil {
 			return err
 		}
 		err := planche(ctx, e, page.Html, apercu, duree)
@@ -163,10 +167,13 @@ func dessiner(ctx context.Context, e *Episode, i Illustration, voix string, dure
 			demande += "\n\nTA PAGE :\n" + page.Html + "\n\nELLE NE MARCHE PAS : " + err.Error()
 		}
 	}
-	page.Html = ""
-	err := demanderAvec(ctx, e.Dossier, tacheRelecture, demande+"\n\nTA PAGE :\n"+bonne+"\n\nPLANCHE À REGARDER : "+apercu, schemaIllustration, "Read", &page)
-	// Une relecture ratée ne fait pas perdre la première page, qui marche.
-	if err == nil && page.Html != "" && planche(ctx, e, page.Html, apercu, duree) == nil {
+	for range 2 { // deux relectures au plus
+		page.Html = ""
+		err := demanderAvec(ctx, e.Dossier, tacheRelecture, demande+"\n\nTA PAGE :\n"+bonne+"\n\nPLANCHE À REGARDER : "+apercu, schemaIllustration, moyens{regarder: true, effort: "high"}, &page)
+		// Une relecture ratée ne fait pas perdre la première page, qui marche.
+		if err != nil || page.Html == "" || planche(ctx, e, page.Html, apercu, duree) != nil {
+			break
+		}
 		bonne = page.Html
 	}
 	if err := ctx.Err(); err != nil {

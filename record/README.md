@@ -12,7 +12,7 @@ claude-record
 | 1 Carnet | tu travailles ; à la fin, `n` analyse toute la session en un seul appel et note les idées |
 | 2 Écriture | il propose des angles, pose ses questions, écrit le script avec toi |
 | 3 Tournage | tu filmes à la webcam (`f`) ou tu déposes tes fichiers dans `prises/` ; le réalisateur prépare les visuels (`v`) ; la liste se coche |
-| 4 Montage | il transcrit tes prises, choisit les phrases et les images, sous-titre ; tu donnes tes retours, il recommence |
+| 4 Montage | il regarde tes images, te pose ses questions, monte, se relit et se corrige ; tu donnes tes retours, il recommence |
 | 5 Validé | rien n'est publié |
 
 `tab` et `maj+tab` changent d'étape. La souris marche aussi. Claude n'est appelé que dans les étapes 1 et 2, au montage, et au tournage quand tu demandes des visuels.
@@ -36,9 +36,13 @@ Au tournage, `v` demande au réalisateur ce qui manque à l'image pour les passa
 ## Le montage
 
 1. `whisper-server` (whisper.cpp) transcrit chaque prise sur ta machine, mot par mot. Le résultat est gardé tant que la prise ne change pas.
-2. Claude reçoit le texte, jamais le son ni l'image, et rend un découpage : quelles phrases, dans quel ordre, avec quelle image. Il est gardé dans `montage/vN.json`.
-3. S'il manque une image, Claude dessine une animation : une page HTML rangée dans `images/`, qu'un Chromium sans fenêtre et sans réseau filme image par image. Il regarde ensuite six instants du résultat et se corrige une fois. Tu peux demander des changements dans tes retours, ou déposer tes propres images et vidéos dans `images/`.
-4. Le programme retire les silences, recadre en vertical, accélère un peu si besoin, ajoute les sous-titres et règle le son.
+2. Claude reçoit le texte et ouvre tes images et des instants de tes prises (copies graduées dans `montage/vues/`). Il réfléchit, puis rend un découpage : quelles phrases, dans quel ordre, avec quelle partie de quelle image. Il est gardé dans `montage/vN.json`.
+   Si un vrai choix te revient (telle capture ou telle autre, une animation ou une vidéo de toi), il te pose d'abord jusqu'à quatre questions : `r` pour répondre, `o` pour voir les images proposées, `i` pour en ajouter, `m` pour le laisser décider.
+3. S'il manque une image, Claude dessine une animation : une page HTML rangée dans `images/`, qu'un Chromium sans fenêtre et sans réseau filme image par image. Il regarde ensuite six instants du résultat et se corrige. Tu peux demander des changements dans tes retours, ou déposer tes propres images et vidéos dans `images/`.
+4. Le programme retire les silences, recadre en vertical, zoome dans les captures, ajoute les sous-titres et règle le son. Le bruit de fond est appris pendant le compte à rebours, puis retiré : reste silencieux à ce moment-là.
+5. Claude regarde la vidéo montée, trois instants par plan, la critique avec tes retours en tête, et la corrige jusqu'à deux fois avant de te la donner.
+
+Un montage est donc long et consomme bien plus qu'un simple appel. Le modèle est Opus ; `claude-record -modele sonnet` pour dépenser moins.
 
 Demande « une miniature » dans tes retours : elle arrive dans `montage/miniature.png` (touche `o`), sans refaire la vidéo. La mise en page est fixe et simple : Claude choisit seulement les mots et l'image.
 
@@ -63,6 +67,7 @@ Sur l'accueil, `d` deux fois met un épisode entier à la corbeille du bureau ; 
 | `suivi.go` | lecture de l'historique de Claude Code, captures |
 | `filmer.go`, `ecran_film.go` | la webcam, le micro, l'aperçu et leur écran |
 | `paroles.go` | la transcription des prises, découpée aux silences |
+| `regard.go` | ce que Claude regarde, ses questions, le zoom et le nettoyage du son |
 | `montage.go` | le découpage demandé à Claude, les coupes et les sous-titres |
 | `illustrations.go`, `chrome.go` | les animations, et le navigateur qui les filme |
 | `visuels.go` | les visuels préparés au tournage, et la liste de cette étape |
@@ -72,4 +77,4 @@ Sur l'accueil, `d` deux fois met un épisode entier à la corbeille du bureau ; 
 
 Prévu pour Linux avec Hyprland (`hyprctl` ; captures : `wl-paste`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv`, `pactl`, `whisper-server` et un Chromium.
 
-Claude rend du texte, et le programme fait le reste. Son seul outil est la lecture de fichiers, quand il relit une animation.
+Claude rend du texte, et le programme fait le reste. Son seul outil est la lecture de fichiers, pour regarder les images, les animations et la vidéo montée.

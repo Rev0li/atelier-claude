@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -24,6 +25,9 @@ type Plan struct {
 	FinApres  string  `json:"fin_apres"` // derniers mots gardés de la dernière phrase
 	Vitesse   float64 `json:"vitesse"`
 	Image     string  `json:"image"`
+	Zone      []int   `json:"zone,omitempty"`     // partie montrée : x, y, largeur, hauteur
+	ZoneFin   []int   `json:"zone_fin,omitempty"` // où le mouvement finit
+	Depart    float64 `json:"depart,omitempty"`   // seconde où commence une vidéo montrée
 	Titre     string  `json:"titre"`
 	SousTitre string  `json:"sous_titre"`
 }
@@ -35,6 +39,7 @@ type Correction struct {
 
 type Decoupage struct {
 	Reponse     string       `json:"reponse"`
+	Questions   []Question   `json:"questions,omitempty"`
 	Plans       []Plan       `json:"plans"`
 	Corrections []Correction `json:"corrections"`
 
@@ -42,13 +47,23 @@ type Decoupage struct {
 	Miniature     Miniature      `json:"miniature"`
 }
 
-const tacheMontage = `ÉTAPE MONTAGE. Tu choisis ce qui reste dans la vidéo ; un programme coupe, sous-titre et assemble.
-On te donne le script, la transcription de chaque prise en phrases numérotées (coupées aux silences, qui seront retirés), et les images disponibles.
+const tacheMontage = `ÉTAPE MONTAGE. Il te délègue entièrement le montage : il ne veut plus en faire. Tu es monteur et réalisateur, et tu réponds du résultat. Prends le temps de réfléchir ; la qualité passe avant la vitesse. Un programme coupe, zoome, sous-titre et assemble selon ton découpage.
 
-Le but : une vidéo verticale de 35 à 60 secondes, sur UN seul sujet, qu'on comprend sans rien connaître et qu'on regarde jusqu'au bout.
+TA MÉTHODE
+1. Regarde. Ouvre avec Read les vues de toutes les images et prises qui pourraient servir. Ne juge jamais une image sur son nom. Les vues des images portent une grille graduée en pixels de l'original.
+2. Réfléchis. Quelle est l'idée de la vidéo en une phrase ? Pour chaque phrase dite, que doit voir le spectateur pour comprendre, et où exactement dans l'image ? Qu'est-ce qui accroche au début, qu'est-ce qui lasse ?
+3. Questionne-le si un vrai choix lui revient (voir questions). Sinon décide.
+4. Découpe. Puis relis ton découpage phrase par phrase contre les images avant de répondre.
+5. On te montrera ensuite la vidéo montée en planches : tu la critiqueras sans indulgence et la corrigeras.
+
+LE BUT : une vidéo verticale de 35 à 60 secondes, sur UN seul sujet, qu'on comprend sans rien connaître et qu'on regarde jusqu'au bout, sur un téléphone.
 - Commence par la phrase la plus forte. Coupe sans regret : essais ratés, répétitions (garde le meilleur essai, souvent le dernier), digressions, détails techniques.
-- Les phrases mises bout à bout doivent former un récit fluide et des phrases complètes. Relis-les à voix haute dans ta tête avant de répondre. Tu peux changer l'ordre ou prendre une phrase dans une autre prise.
+- Les phrases mises bout à bout forment un récit fluide et des phrases complètes. Tu peux changer l'ordre ou prendre une phrase dans une autre prise.
 - Le script est l'intention ; ce qu'il a vraiment dit l'emporte.
+- L'image prouve ce qui est dit, au moment où c'est dit. Une image sans rapport est pire que son visage. « Voici le résultat » montre le résultat, pas l'ancien état.
+- Une remarque qu'il fait sur un plan vaut pour tous les plans semblables. Relis tous vos échanges : ne refais jamais ce qu'il a déjà reproché.
+
+questions : 4 au plus, une seule fois, avant le premier montage ou après ses retours. Il aime être consulté sur les choix qui se voient, pas sur le reste. Demande quand la réponse change vraiment la vidéo et que tu ne peux pas la déduire : ses images contredisent ce qu'il dit ou ne le montrent pas (ne contourne jamais ce cas en silence), deux captures qui se valent pour un moment clé, une animation sur mesure ou une vraie vidéo de son écran qu'il tournerait, une image qui manque, un angle. Chaque question tient en une phrase simple, avec 2 à 4 options concrètes, ta préférée en premier avec « (mon choix) ». image d'une option : son chemin exact s'il y en a une, sinon vide. Quand une courte vidéo ou une capture de lui serait nettement meilleure, demande-la, en disant quoi filmer. Pas de question technique, rien que tu saches décider seul. Si tu poses des questions, rends plans vide. Sinon, liste vide.
 
 plans : dans l'ordre de la vidéo.
 - prise : nom exact du fichier. phrases : numéros de cette prise, dans l'ordre voulu.
@@ -56,41 +71,93 @@ plans : dans l'ordre de la vidéo.
 - fin_apres : vide, sauf si la dernière phrase du plan finit mal (hésitation, mot en suspens) : recopie alors les 2 ou 3 derniers mots à garder, la suite est coupée. Préfère cela à jeter une phrase utile au récit.
 - Un bout isolé d'un ou deux mots, très court, est souvent une hésitation que la transcription a mal rendue : le mot est redit au début de la phrase suivante, même si le texte ne le montre pas. S'il te signale une hésitation, retire ce bout.
 - vitesse : 1 d'habitude ; de 1.03 à 1.15 pour donner du rythme à un passage lent, sans que cela s'entende. Garde 1 pour l'aveu et la phrase forte.
-- image : vide pour montrer la prise elle-même. Sinon le chemin exact d'une image ou d'une prise sans parole, montrée pendant qu'on entend la voix. Les images en .html sont tes animations, souvent préparées avec lui au tournage : sers-t'en en priorité, sans les redessiner s'il ne le demande pas. Elle doit illustrer ce qui est dit à cet instant. Change d'image toutes les 3 à 6 secondes. Une voix off filmée (nom avec « voix », fichier vidéo) permet des plans de coupe sur lui : reviens à son visage (image vide) une à trois fois au milieu de la voix off, entre deux images, dans un plan à part d'une phrase courte de 1 à 3 secondes. Les réactions (« bof », « pas fan ») et les phrases qui tranchent s'y prêtent le mieux : garde-les. Jamais juste avant ou après un autre plan de visage, ouverture et fin comprises. L'essentiel de la voix off reste sur les images. Une prise de son seul (.wav) sans image donne de grands mots sur fond sombre : 4 secondes de suite au plus.
+- image : vide pour montrer la prise elle-même. Sinon le chemin exact d'une image, d'une vidéo ou d'une prise sans parole, montrée pendant qu'on entend la voix. Les images en .html sont tes animations, souvent préparées avec lui au tournage. Change d'image ou de zone toutes les 2 à 5 secondes.
+- zone : la partie de l'image à montrer, [x, y, largeur, hauteur] en pixels de l'original, lue sur la grille. Elle remplit une fenêtre de 1000x1080 au-dessus des sous-titres, et s'élargit si ses proportions diffèrent. OBLIGATOIRE en pratique pour une capture d'écran : entière, elle est illisible sur un téléphone. Vise la carte, la ligne ou le bouton dont il parle ; un texte à lire veut une zone de 500 à 1100 pixels de large pour une capture de 2160. Évite les parties floutées ou masquées. Pour une vidéo, la zone est fixe. Liste vide : image entière, ou pour une animation.
+- zone_fin : où le mouvement arrive, mêmes règles. Sert à descendre dans une longue page ou à se rapprocher d'un détail. Liste vide : presque fixe. Un mouvement doit rester lent assez pour qu'on lise.
+- depart : pour une vidéo montrée, la seconde où elle commence. Sinon 0.
+- Une voix off filmée (nom avec « voix », fichier vidéo) permet des plans de coupe sur lui : reviens à son visage (image vide) une à trois fois au milieu de la voix off, entre deux images, dans un plan à part d'une phrase courte de 1 à 3 secondes. Les réactions (« bof », « pas fan ») et les phrases qui tranchent s'y prêtent le mieux : garde-les. Jamais juste avant ou après un autre plan de visage, ouverture et fin comprises. Termine sur son visage si la fin est filmée. Une prise de son seul (.wav) sans image donne de grands mots sur fond sombre : 4 secondes de suite au plus.
 - titre : 2 à 5 mots affichés en haut pendant le plan, rarement ; sinon vide.
 - sous_titre : vide, car les sous-titres viennent de la voix. Seulement pour une phrase en anglais : sa traduction française.
-illustrations : les animations que tu fais dessiner, ou redessiner quand ses retours le demandent. nom : court, en minuscules avec des tirets ; reprends le nom existant pour la modifier. description : ce qu'on voit et ce qui bouge, en 2 à 5 phrases précises, en citant ses remarques et au besoin l'image existante à intégrer (par exemple une vraie capture de son outil). Utilise-la ensuite comme image « images/nom.html », dans un seul plan ou des plans qui se suivent. Demande une animation quand aucune image ne montre ce qui est dit ; 3 au plus par version. Liste vide si rien n'est à dessiner.
+illustrations : les animations que tu fais dessiner, ou redessiner. nom : court, en minuscules avec des tirets ; reprends le nom existant pour la modifier. description : ce qu'on voit et ce qui bouge, en 2 à 6 phrases précises, avec les zones en pixels des captures à intégrer, et ce qu'on doit comprendre. Utilise-la ensuite comme image « images/nom.html », dans un seul plan ou des plans qui se suivent. Pour montrer simplement une partie d'une capture, la zone suffit : réserve l'animation à ce qu'elle seule explique (avant et après, transformation, idée abstraite). 4 au plus par version. Liste vide si rien n'est à dessiner.
 miniature : l'image de couverture, hors de la vidéo. Champs vides, sauf s'il en demande une ou veut la changer. Le programme la dessine, toujours avec la même mise en page simple : titre en 3 à 6 mots, sous_titre en 8 mots au plus, image fixe existante (« images/nom.png », jamais .html) ou vide. Des mots à lui, simples et sincères, sans accroche racoleuse, émoji ni majuscules partout : elle ne doit pas avoir l'air faite par une IA. N'utilise jamais illustrations pour cela. S'il ne demande que la miniature, rends plans vide : la vidéo ne change pas.
 corrections : mots mal transcrits à corriger dans les sous-titres (lu : tel qu'écrit, juste : la bonne graphie).
-reponse : 60 mots au plus, texte simple. Ce que raconte cette version, ce que tu as coupé, ce qui manque (image ou phrase à refaire). Applique tous les retours que tu peux, et signale seulement ce qui reste impossible (musique, effets sonores, phrase qu'il n'a pas dite) avec quoi faire à la place. Ne rends plans vide que si aucun de ses retours ne change la vidéo.`
+Le son est nettoyé, égalisé et remis à niveau par le programme. S'il entend encore du bruit, dis-le simplement, sans lui demander de le traiter.
+reponse : 70 mots au plus, texte simple, car c'est lu à voix haute. Avec des questions : une phrase qui dit ton idée pour la vidéo. Sinon : ce que raconte cette version, ce que tu as changé, et ce qui reste imparfait. Applique tous ses retours ; signale seulement ce qui est impossible (musique, effets sonores, phrase qu'il n'a pas dite) avec quoi faire à la place.`
 
-const schemaMontage = `{"type":"object","additionalProperties":false,"required":["reponse","plans","corrections","illustrations","miniature"],"properties":{"reponse":{"type":"string"},"plans":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["prise","phrases","debut_a","fin_apres","vitesse","image","titre","sous_titre"],"properties":{"prise":{"type":"string"},"phrases":{"type":"array","items":{"type":"integer"}},"debut_a":{"type":"string"},"fin_apres":{"type":"string"},"vitesse":{"type":"number"},"image":{"type":"string"},"titre":{"type":"string"},"sous_titre":{"type":"string"}}}},"corrections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["lu","juste"],"properties":{"lu":{"type":"string"},"juste":{"type":"string"}}}},"illustrations":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["nom","description"],"properties":{"nom":{"type":"string"},"description":{"type":"string"}}}},"miniature":{"type":"object","additionalProperties":false,"required":["titre","sous_titre","image"],"properties":{"titre":{"type":"string"},"sous_titre":{"type":"string"},"image":{"type":"string"}}}}}`
+const schemaMontage = `{"type":"object","additionalProperties":false,"required":["reponse","questions","plans","corrections","illustrations","miniature"],"properties":{"reponse":{"type":"string"},"questions":{"type":"array","maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["question","options"],"properties":{"question":{"type":"string"},"options":{"type":"array","maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["texte","image"],"properties":{"texte":{"type":"string"},"image":{"type":"string"}}}}}}},"plans":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["prise","phrases","debut_a","fin_apres","vitesse","image","zone","zone_fin","depart","titre","sous_titre"],"properties":{"prise":{"type":"string"},"phrases":{"type":"array","items":{"type":"integer"}},"debut_a":{"type":"string"},"fin_apres":{"type":"string"},"vitesse":{"type":"number"},"image":{"type":"string"},"zone":{"type":"array","maxItems":4,"items":{"type":"integer"}},"zone_fin":{"type":"array","maxItems":4,"items":{"type":"integer"}},"depart":{"type":"number"},"titre":{"type":"string"},"sous_titre":{"type":"string"}}}},"corrections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["lu","juste"],"properties":{"lu":{"type":"string"},"juste":{"type":"string"}}}},"illustrations":{"type":"array","maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["nom","description"],"properties":{"nom":{"type":"string"},"description":{"type":"string"}}}},"miniature":{"type":"object","additionalProperties":false,"required":["titre","sous_titre","image"],"properties":{"titre":{"type":"string"},"sous_titre":{"type":"string"},"image":{"type":"string"}}}}}`
 
-// monter rend le compte rendu et vrai si une nouvelle vidéo existe.
-func monter(ctx context.Context, e *Episode, version int, retours string) (string, bool, error) {
-	ctx, fin := context.WithTimeout(ctx, 30*time.Minute)
+const demandeRelecture = `VOICI TA VERSION MONTÉE. Ouvre chaque planche avec Read et critique-la comme un spectateur exigeant, puis comme lui, ses retours en tête.
+Pour chaque plan : l'image montre-t-elle ce qui est dit à cet instant ? Est-elle assez grande et bien cadrée pour être lue sur un téléphone ? Une étiquette, un cadre ou un texte est-il faux, coupé, flouté ou caché ? Le même plan traîne-t-il ? Chacune de ses remarques est-elle vraiment traitée, partout ?
+S'il reste un défaut réel, rends le découpage complet corrigé ; illustrations : seulement celles à redessiner, avec ce qui n'allait pas. Si tout est bon, rends plans vide. Plus de questions à ce stade. reponse : le compte rendu final pour lui.
+
+`
+
+const relecturesMax = 2
+
+// avancement dit où en est un montage, qui peut durer.
+var avancement atomic.Value
+
+func avancer(quoi string) { avancement.Store(quoi) }
+
+type resultatMontage struct {
+	texte    string
+	nouvelle bool     // une nouvelle vidéo existe
+	attente  *Attente // il faut d'abord ses réponses
+}
+
+// monter réfléchit, pose ses questions s'il en a, puis monte, se relit et se
+// corrige. Toute la version se fait dans une seule conversation avec Claude.
+// reponses : ses réponses aux questions de e.Attente, vide sinon.
+func monter(ctx context.Context, e *Episode, version int, retours, reponses string) (r resultatMontage, err error) {
+	ctx, fin := context.WithTimeout(ctx, 2*time.Hour)
 	defer fin()
+	avancer("écoute tes prises")
 	voix, err := transcrire(ctx, e)
 	if err != nil {
-		return "", false, err
+		return r, err
 	}
-	demande := demandeMontage(e, voix, retours)
+	avancer("prépare les images à regarder")
+	images := vues(ctx, e)
+	conversation := moyens{regarder: true, effort: "high", session: nouvelleSession()}
+	demande := demandeMontage(e, voix, images, retours)
 	var d Decoupage
-	for essai := 0; ; essai++ {
+	parler := func(message string) error {
 		d = Decoupage{}
-		if err := demander(ctx, e.Dossier, tacheMontage, demande, schemaMontage, &d); err != nil {
-			return "", false, err
+		err := demanderAvec(ctx, e.Dossier, tacheMontage, message, schemaMontage, conversation, &d)
+		conversation.reprise = true
+		return err
+	}
+	avancer("regarde les images et réfléchit")
+	if e.Attente != nil {
+		suite := "\n\nSES RÉPONSES À TES QUESTIONS :\n" + reponses + "\n\nPlus de questions : décide et rends le découpage."
+		retours = e.Attente.Retours
+		conversation.session, conversation.reprise = e.Attente.Session, true
+		err = parler("IMAGES DISPONIBLES MAINTENANT (il a pu en ajouter) :\n" + images + suite)
+		if err != nil && ctx.Err() == nil { // conversation perdue : on repart de l'historique écrit
+			conversation.session, conversation.reprise = nouvelleSession(), false
+			err = parler(demandeMontage(e, voix, images, retours) + suite)
 		}
+	} else {
+		err = parler(demande)
+	}
+	if err != nil {
+		return r, err
+	}
+	if len(d.Questions) > 0 && e.Attente == nil {
+		dessinerChoix(ctx, e, d.Questions)
+		return resultatMontage{texte: d.Reponse + texteQuestions(d.Questions), attente: &Attente{conversation.session, retours}}, nil
+	}
+	for essai := 0; ; essai++ {
 		err := verifierMiniature(e, d.Miniature)
 		sansVideo := len(d.Plans) == 0 && retours != ""
 		if err == nil && sansVideo {
 			if d.Miniature.vide() {
-				return d.Reponse, false, nil
+				return resultatMontage{texte: d.Reponse}, nil
 			}
 			if err := dessinerMiniature(ctx, e, d.Miniature); err != nil {
-				return "", false, fmt.Errorf("miniature : %w", err)
+				return r, fmt.Errorf("miniature : %w", err)
 			}
-			return d.Reponse + noteMiniature, false, nil
+			return resultatMontage{texte: d.Reponse + noteMiniature}, nil
 		}
 		if err == nil {
 			err = verifier(e, voix, d)
@@ -98,39 +165,100 @@ func monter(ctx context.Context, e *Episode, version int, retours string) (strin
 		if err == nil {
 			break
 		}
-		if essai == 1 {
-			return "", false, fmt.Errorf("découpage impossible : %w", err)
+		if essai == 2 {
+			return r, fmt.Errorf("découpage impossible : %w", err)
 		}
-		demande += "\n\nTON DÉCOUPAGE PRÉCÉDENT EST REFUSÉ : " + err.Error()
+		if err := parler("TON DÉCOUPAGE EST REFUSÉ : " + err.Error() + "\nRends-le complet et corrigé, sans question."); err != nil {
+			return r, err
+		}
 	}
-	if err := dessinerTout(ctx, e, voix, d); err != nil {
-		return "", false, err
-	}
-	duree, err := assembler(ctx, e, voix, d, version)
+	duree, err := realiser(ctx, e, voix, d, version)
 	if err != nil {
-		return "", false, err
+		return r, err
 	}
-	brut, _ := json.MarshalIndent(d, "", "  ")
+	bonne, reponse := d, d.Reponse
+	for n := 1; n <= relecturesMax; n++ {
+		avancer(fmt.Sprintf("regarde sa vidéo et la critique (relecture %d)", n))
+		planches, err := relire(ctx, e, voix, bonne, version)
+		if err != nil || ctx.Err() != nil {
+			break // la version montée reste bonne à montrer
+		}
+		rappel := ""
+		if retours != "" {
+			rappel = "\n\nRAPPEL DE SES DERNIERS RETOURS :\n" + retours
+		}
+		err = parler(demandeRelecture + planches.texte + rappel)
+		planches.jeter()
+		if err != nil {
+			break
+		}
+		if len(d.Plans) == 0 {
+			reponse = d.Reponse
+			break
+		}
+		d.Miniature = bonne.Miniature
+		if verifier(e, voix, d) != nil {
+			break
+		}
+		nouvelle, err := realiser(ctx, e, voix, d, version)
+		if err != nil {
+			break
+		}
+		bonne, reponse, duree = d, d.Reponse, nouvelle
+	}
+	if err := ctx.Err(); err != nil {
+		return r, err
+	}
+	bonne.Reponse = reponse
+	brut, _ := json.MarshalIndent(bonne, "", "  ")
 	_ = ecrire(filepath.Join(e.Dossier, "montage", fmt.Sprintf("v%d.json", version)), brut)
-	texte := fmt.Sprintf("%s\n\nDurée : %.0f secondes.", d.Reponse, duree)
-	if !d.Miniature.vide() {
+	texte := fmt.Sprintf("%s\n\nDurée : %.0f secondes.", reponse, duree)
+	if !bonne.Miniature.vide() {
 		// Une miniature ratée ne fait pas perdre la vidéo.
-		if err := dessinerMiniature(ctx, e, d.Miniature); err != nil {
+		if err := dessinerMiniature(ctx, e, bonne.Miniature); err != nil {
 			texte += "\n\nLa miniature a échoué : " + err.Error()
 		} else {
 			texte += noteMiniature
 		}
 	}
-	return texte, true, nil
+	return resultatMontage{texte: texte, nouvelle: true}, nil
 }
 
-func demandeMontage(e *Episode, voix map[string][]Phrase, retours string) string {
+// realiser dessine les animations puis assemble la vidéo.
+func realiser(ctx context.Context, e *Episode, voix map[string][]Phrase, d Decoupage, version int) (float64, error) {
+	if len(d.Illustrations) > 0 {
+		avancer(fmt.Sprintf("dessine %d animation(s)", len(d.Illustrations)))
+		if err := dessinerTout(ctx, e, voix, d); err != nil {
+			return 0, err
+		}
+	}
+	avancer("assemble la vidéo")
+	return assembler(ctx, e, voix, d, version)
+}
+
+type planches struct{ texte, dossier string }
+
+func (p planches) jeter() { _ = os.RemoveAll(p.dossier) }
+
+func relire(ctx context.Context, e *Episode, voix map[string][]Phrase, d Decoupage, version int) (planches, error) {
+	tmp, err := os.MkdirTemp(filepath.Join(e.Dossier, "montage"), ".relecture-")
+	if err != nil {
+		return planches{}, err
+	}
+	p := planches{dossier: tmp}
+	p.texte, err = relecture(ctx, e, voix, d, filepath.Join(e.Dossier, "montage", fmt.Sprintf("v%d.mp4", version)), tmp)
+	if err != nil {
+		p.jeter()
+	}
+	return p, err
+}
+
+func demandeMontage(e *Episode, voix map[string][]Phrase, images, retours string) string {
 	var b strings.Builder
 	b.WriteString("SCRIPT :\n" + e.script() + "\n\nPRISES PARLÉES :\n")
-	var muettes []string
 	for _, f := range e.fichiers("prises") {
 		if len(voix[f]) == 0 {
-			muettes = append(muettes, "prises/"+f)
+			fmt.Fprintf(&b, "\n%s : sans parole, utilisable comme image « prises/%s »\n", f, f)
 			continue
 		}
 		fmt.Fprintf(&b, "\n%s\n", f)
@@ -138,14 +266,19 @@ func demandeMontage(e *Episode, voix map[string][]Phrase, retours string) string
 			fmt.Fprintf(&b, "%d. (%.1f s) %s\n", i+1, p.Fin-p.Debut, p.texte())
 		}
 	}
-	b.WriteString("\nIMAGES DISPONIBLES :\n")
-	for _, f := range e.fichiers("images") {
-		b.WriteString("images/" + f + "\n")
+	b.WriteString("\nIMAGES DISPONIBLES, avec la vue à ouvrir avec Read :\n" + images + "\n")
+	if len(e.Echanges) > 0 {
+		b.WriteString("\nVOS ÉCHANGES DEPUIS LE DÉBUT :\n")
+		for _, r := range e.Echanges {
+			b.WriteString(map[bool]string{true: "Lui : ", false: "Toi : "}[r.DeMoi] + r.Texte + "\n")
+		}
 	}
-	b.WriteString(strings.Join(muettes, "\n") + "\n")
-	if retours != "" {
+	if e.Version > 0 {
 		avant, _ := os.ReadFile(filepath.Join(e.Dossier, "montage", fmt.Sprintf("v%d.json", e.Version)))
-		b.WriteString("\nTA VERSION PRÉCÉDENTE :\n" + string(avant) + "\n\nMINIATURE ACTUELLE :\n" + miniatureActuelle(e) + "\n\nSES RETOURS, à appliquer :\n" + retours)
+		b.WriteString("\nTA VERSION PRÉCÉDENTE :\n" + string(avant) + "\n\nMINIATURE ACTUELLE :\n" + miniatureActuelle(e))
+	}
+	if retours != "" {
+		b.WriteString("\n\nSES RETOURS, à appliquer partout où ils valent :\n" + retours)
 	}
 	return b.String()
 }
@@ -186,6 +319,21 @@ func verifier(e *Episode, voix map[string][]Phrase, d Decoupage) error {
 		}
 		if !permises[p.Image] {
 			return fmt.Errorf("plan %d : l'image « %s » n'existe pas", i+1, p.Image)
+		}
+		if len(p.Zone) == 0 && len(p.ZoneFin) == 0 {
+			continue
+		}
+		if p.Image == "" || estAnimation(p.Image) {
+			return fmt.Errorf("plan %d : une zone ne vaut que pour une image fixe ou une vidéo", i+1)
+		}
+		if len(p.Zone) == 0 {
+			return fmt.Errorf("plan %d : zone_fin sans zone", i+1)
+		}
+		l, h := taille(filepath.Join(e.Dossier, p.Image))
+		for nom, z := range map[string][]int{"zone": p.Zone, "zone_fin": p.ZoneFin} {
+			if err := verifierZone(nom, z, l, h); err != nil {
+				return fmt.Errorf("plan %d, %s : %w", i+1, p.Image, err)
+			}
 		}
 	}
 	return nil
@@ -266,6 +414,9 @@ type morceau struct {
 	zoome  bool
 
 	vitesse float64
+	son     string  // son nettoyé de la prise ; vide : celui de la prise
+	depart  float64 // seconde où commence la vidéo montrée
+	zone    []int   // partie de la vidéo montrée
 }
 
 func decouper(e *Episode, voix map[string][]Phrase, d Decoupage) []morceau {
@@ -291,10 +442,16 @@ func decouper(e *Episode, voix map[string][]Phrase, d Decoupage) []morceau {
 			m.images = max(int((fin-debut)/m.vitesse*ips+0.5), 2)
 			if p.Image != "" {
 				m.source = filepath.Join(e.Dossier, p.Image)
+				if estVideo(p.Image) {
+					m.depart, m.zone = p.Depart, p.Zone
+				}
 			}
 			m.avance = dansPlan
 			if estVideo(p.Image) || estAnimation(p.Image) {
 				m.avance = montre[p.Image]
+				if p.Depart > 0 {
+					m.avance = dansPlan
+				}
 				montre[p.Image] += m.images
 			}
 			dansPlan += m.images
@@ -363,25 +520,34 @@ const (
 // arguments fabrique la commande qui rend un morceau, image et son.
 func (m morceau) arguments(sortie string) []string {
 	duree := float64(m.images) / ips
-	a := []string{"-v", "error", "-ss", fmt.Sprintf("%.3f", m.debut), "-i", m.prise}
+	son := m.son
+	if son == "" {
+		son = m.prise
+	}
+	a := []string{"-v", "error", "-ss", fmt.Sprintf("%.3f", m.debut), "-i", son}
 	var image string
 	switch {
 	case m.source == "" && !estVideo(m.prise):
 		a = append(a, "-f", "lavfi", "-i", "color=c=0x15151a:s=1080x1920:r=30")
 		image = "[1:v]" + format
 	case m.source == "":
-		image = "[0:v]" + remplir
+		a = append(a, "-ss", fmt.Sprintf("%.3f", m.debut), "-i", m.prise)
+		image = "[1:v]" + remplir
 		if m.zoome { // recadrage léger : il cache la coupe entre deux phrases
 			image += ",crop=iw/1.1:ih/1.1:(iw-ow)/2:(ih-oh)*0.4,scale=1080:1920:flags=lanczos"
 		}
 		image += fmt.Sprintf(",setpts=(PTS-STARTPTS)/%.3f,", m.vitesse) + format
 	case estVideo(m.source):
-		depart := float64(m.avance) / ips
+		depart := m.depart + float64(m.avance)/ips
 		if filepath.Base(filepath.Dir(m.source)) == "prises" {
 			depart += 4 // le compte à rebours
 		}
 		a = append(a, "-stream_loop", "-1", "-ss", fmt.Sprintf("%.3f", depart), "-i", m.source)
 		image = "[1:v]" + remplir + "," + format
+		if len(m.zone) == 4 {
+			image = fmt.Sprintf("[1:v]crop=%d:%d:%d:%d,scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:%d+(%d-ih)/2:color=0x14151c,",
+				m.zone[2], m.zone[3], m.zone[0], m.zone[1], cadreL, cadreH, cadreY, cadreH) + format
+		}
 	default:
 		// Capture entière au-dessus des sous-titres, sur la couleur de son coin,
 		// avec un zoom lent et continu.
@@ -392,8 +558,8 @@ func (m morceau) arguments(sortie string) []string {
 			"[fond][net]overlay=(W-w)/2:380+(2260-h)/2:format=gbrp,zoompan=z='1+0.05*(on+%d)/%d':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*0.4':d=%d:s=1080x1920:fps=30,%s",
 			m.avance, max(m.total, 1), m.images, format)
 	}
-	son := fmt.Sprintf("[0:a]aresample=48000,aformat=channel_layouts=mono,highpass=f=80,afftdn=nr=10,atempo=%.3f,apad,atrim=duration=%.4f,afade=t=in:d=0.02,afade=t=out:st=%.4f:d=0.04[a]", m.vitesse, duree, duree-0.04)
-	return append(a, "-filter_complex", image+"[v];"+son, "-map", "[v]", "-map", "[a]",
+	piste := fmt.Sprintf("[0:a]aresample=48000,aformat=channel_layouts=mono,atempo=%.3f,apad,atrim=duration=%.4f,afade=t=in:d=0.02,afade=t=out:st=%.4f:d=0.04[a]", m.vitesse, duree, duree-0.04)
+	return append(a, "-filter_complex", image+"[v];"+piste, "-map", "[v]", "-map", "[a]",
 		"-frames:v", fmt.Sprint(m.images), "-t", fmt.Sprintf("%.4f", duree),
 		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-c:a", "pcm_s16le", "-ar", "48000", sortie)
 }
@@ -406,6 +572,23 @@ func assembler(ctx context.Context, e *Episode, voix map[string][]Phrase, d Deco
 	}
 	defer os.RemoveAll(tmp)
 	l := decouper(e, voix, d)
+	for i, m := range l {
+		prise := d.Plans[m.plan].Prise
+		if l[i].son, err = sonNet(ctx, e, prise, voix[prise]); err != nil {
+			return 0, err
+		}
+		p := d.Plans[m.plan]
+		if len(p.Zone) != 4 || estVideo(p.Image) {
+			continue
+		}
+		page := filepath.Join(tmp, fmt.Sprintf("zoom-%d.html", m.plan))
+		if l[i].source = page; i == 0 || l[i-1].plan != m.plan {
+			larg, haut := taille(filepath.Join(e.Dossier, p.Image))
+			if err := os.WriteFile(page, []byte(htmlZoom(p.Image, larg, haut, p.Zone, p.ZoneFin)), 0o644); err != nil {
+				return 0, err
+			}
+		}
+	}
 	if err := filmerAnimations(ctx, e, l, tmp); err != nil {
 		return 0, err
 	}
