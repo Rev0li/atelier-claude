@@ -39,7 +39,7 @@ Au tournage, `v` demande au réalisateur ce qui manque à l'image pour les passa
 2. Claude reçoit le texte et ouvre tes images et des instants de tes prises (copies graduées dans `montage/vues/`). Il réfléchit, puis rend un découpage : quelles phrases, dans quel ordre, avec quelle partie de quelle image. Il est gardé dans `montage/vN.json`.
    Si un vrai choix te revient (telle capture ou telle autre, une animation ou une vidéo de toi), il te pose d'abord jusqu'à quatre questions : `r` pour répondre, `o` pour voir les images proposées, `i` pour en ajouter, `m` pour le laisser décider.
 3. S'il manque une image, Claude dessine une animation : une page HTML rangée dans `images/`, qu'un Chromium sans fenêtre et sans réseau filme image par image. Il regarde ensuite six instants du résultat et se corrige. Tu peux demander des changements dans tes retours, ou déposer tes propres images et vidéos dans `images/`.
-4. Le programme retire les silences, recadre en vertical, zoome dans les captures, ajoute les sous-titres et règle le son. Le bruit de fond est appris pendant le compte à rebours, puis retiré : reste silencieux à ce moment-là.
+4. Le programme retire les silences, recadre en vertical, zoome dans les captures, ajoute les sous-titres et règle le son. Il pose sous la voix la musique et les bruitages choisis par Claude dans ta bibliothèque de sons (voir plus bas), et baisse la musique quand tu parles. Le bruit de fond est appris pendant le compte à rebours, puis retiré : reste silencieux à ce moment-là.
 5. Claude regarde la vidéo montée, trois instants par plan, la critique avec tes retours en tête, et la corrige jusqu'à deux fois avant de te la donner.
 
 Un montage est donc long et consomme bien plus qu'un simple appel. Le modèle est Opus ; `claude-record -modele sonnet` pour dépenser moins.
@@ -58,6 +58,20 @@ Sur l'accueil, `d` deux fois met un épisode entier à la corbeille du bureau ; 
 
 Écris dans `~/.claude/realisateur.md` à qui tu parles, ton objectif et ce que tu ne veux pas montrer. Le fichier est facultatif, relu à chaque appel, et ne fait pas partie du dépôt.
 
+Le réalisateur apprend aussi au fil des épisodes. De tes réponses et de tes retours, il tire ce qui vaudra pour la suite (« musique posée plutôt que joyeuse ») et l'ajoute à `~/.claude/realisateur-appris.md`, relu à chaque appel. Il le dit à la fin de son compte rendu. Le fichier est à toi : corrige ou efface une ligne quand tu veux. Tant qu'il ne connaît pas ton goût pour le son, il te le demande.
+
+## Les sons
+
+Une bibliothèque commune à tous les épisodes, dans `~/Videos/montage/sons` :
+
+- `musiques/` : des fonds sans paroles, en `.wav`, vers -19 LUFS. Ils tournent en boucle si la vidéo est plus longue.
+- `bruitages/` : des sons courts en `.wav`, déjà à leur niveau les uns par rapport aux autres.
+- `sons.md` : une ligne par son, « nom : ce que c'est, quand il sert ». C'est ce que Claude lit pour choisir.
+
+Ajoute un son en déposant le fichier et sa ligne. Pour la ranger ailleurs, sur un disque réseau par exemple, indique `sons` dans `~/.config/claude-record.json`. Sans bibliothèque, les vidéos restent sans musique.
+
+Claude choisit la musique, son volume et le plan où elle s'arrête. Chaque bruitage est accroché à un mot dit ou à un instant d'un plan. Il ne peut pas les écouter : dis-lui ce qui est trop fort.
+
 ## Le code
 
 | Fichier | Rôle |
@@ -69,6 +83,7 @@ Sur l'accueil, `d` deux fois met un épisode entier à la corbeille du bureau ; 
 | `paroles.go` | la transcription des prises, découpée aux silences |
 | `regard.go` | ce que Claude regarde, ses questions, le zoom et le nettoyage du son |
 | `montage.go` | le découpage demandé à Claude, les coupes et les sous-titres |
+| `son.go` | la bibliothèque de sons, le mixage sous la voix, et ce qu'il apprend de tes goûts |
 | `illustrations.go`, `chrome.go` | les animations, et le navigateur qui les filme |
 | `visuels.go` | les visuels préparés au tournage, et la liste de cette étape |
 | `miniature.go` | la miniature et sa mise en page |

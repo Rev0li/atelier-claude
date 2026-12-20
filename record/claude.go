@@ -22,11 +22,14 @@ var consignesGenerales string
 // consignes ajoute aux règles de l'outil celles de l'utilisateur : ses objectifs,
 // son ton, ses limites. Elles restent chez lui, dans ~/.claude/realisateur.md.
 func consignes() string {
-	perso, err := os.ReadFile(filepath.Join(dossierClaude(), "realisateur.md"))
-	if err != nil {
-		return consignesGenerales
+	texte := consignesGenerales
+	if perso, err := os.ReadFile(filepath.Join(dossierClaude(), "realisateur.md")); err == nil {
+		texte += "\n" + string(perso)
 	}
-	return consignesGenerales + "\n" + string(perso)
+	if appris, err := os.ReadFile(cheminAppris()); err == nil {
+		texte += "\n\nSES GOÛTS APPRIS au fil des épisodes (ses retours récents l'emportent) :\n" + string(appris)
+	}
+	return texte
 }
 
 // reglages communs : ni plugin (donc pas de lecture vocale par le hook), ni MCP.
