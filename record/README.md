@@ -25,7 +25,7 @@ Claude Code efface ses vieux historiques (30 jours par défaut) : lance l'analys
 
 ## Filmer
 
-`f` ouvre le cadrage : rien n'est enregistré avant `entrée`, puis trois secondes de compte à rebours. L'aperçu est en miroir et montre le cadre vertical du montage ; `v` le masque pendant la prise. `m` change de micro, `+` et `-` règlent son volume, `r` redresse l'image si la webcam est posée sur le côté. Une prise dont le nom contient « voix » n'enregistre que le son.
+`f` ouvre le cadrage : rien n'est enregistré avant `entrée`, puis trois secondes de compte à rebours. L'aperçu est en miroir et montre le cadre vertical du montage ; `v` le masque pendant la prise. `m` change de micro, `+` et `-` règlent son volume, `r` redresse l'image si la webcam est posée sur le côté. Les voix off (nom qui contient « voix ») sont filmées aussi : le montage revient brièvement sur ton visage entre deux images. Sans webcam, elles n'enregistrent que le son.
 
 Refaire une prise garde la précédente dans `prises/anciennes/`. Les réglages sont dans `~/.config/claude-record.json`.
 

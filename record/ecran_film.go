@@ -54,6 +54,9 @@ func (m *modele) filmer() tea.Cmd {
 		f.apercu = ouvrirApercu(f.port)
 	}
 	m.film, m.defileD, m.annonce = f, 0, ""
+	if f.cam == "" {
+		m.annoncer("✗ Webcam introuvable : seule ta voix sera enregistrée")
+	}
 	return tea.Batch(prochainTickFilm(f), m.changerCaptation(cadrage))
 }
 
@@ -311,8 +314,8 @@ func (m *modele) corpsTournage(l, h int) string {
 		t = styleNom.Render(p.Nom) + "\n" + p.Quoi + "\n\n"
 		if f := e.prisePrete(p); f != "" {
 			t += styleOK.Render("✓ prises/" + f)
-		} else if sonSeul(p) {
-			t += styleAttente.Render("○ à enregistrer, son seul")
+		} else if voixOff(p) {
+			t += styleAttente.Render("○ à filmer, voix off") + "\n\n" + styleDiscret.Render("On t'entendra surtout. Ton image sert à de brefs plans de coupe.")
 		} else {
 			t += styleAttente.Render("○ à filmer")
 		}
