@@ -39,10 +39,9 @@ type (
 		err    error
 	}
 	msgCapture struct {
-		ep   *Episode
-		nom  string
-		idee int // index de l'idée à illustrer, -1 si aucune
-		err  error
+		g   *guet
+		nom string // vide : pas encore de nouvelle capture
+		err error
 	}
 	msgMontage struct {
 		ep      *Episode
@@ -70,6 +69,7 @@ type modele struct {
 	attente int    // réponses de la session pas encore analysées
 	compte  string // ce qui a été compté : fichier, position, taille
 
+	guet *guet     // capture attendue, nil sinon
 	film *tournage // prise en train d'être filmée, nil sinon
 
 	saisie   textinput.Model
@@ -178,11 +178,33 @@ func (m *modele) parler() tea.Cmd {
 	}
 }
 
-func (m *modele) photographier(idee int) tea.Cmd {
-	e := m.ep
+// guetter attend la prochaine capture de l'utilisateur ; un second appel annule.
+func (m *modele) guetter() {
+	if m.guet != nil {
+		m.guet = nil
+		m.annoncer("Capture annulée")
+		return
+	}
+	if _, err := exec.LookPath("wl-paste"); err != nil {
+		m.annoncer("✗ wl-paste est introuvable (paquet wl-clipboard)")
+		return
+	}
+	g := &guet{ep: m.ep, idee: -1, avant: imageCopiee()}
+	if c := m.ep.Carnet; len(c) > 0 && c[m.sel].Fichier == "" {
+		g.idee = m.sel
+	}
+	m.guet = g
+}
+
+func (m *modele) regarderCapture() tea.Cmd {
+	g := m.guet
+	if g == nil || g.lit {
+		return nil
+	}
+	g.lit = true
 	return func() tea.Msg {
-		nom, err := capturer(e)
-		return msgCapture{e, nom, idee, err}
+		nom, err := g.regarder()
+		return msgCapture{g, nom, err}
 	}
 }
 
@@ -238,19 +260,31 @@ func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.largeur, m.hauteur = msg.Width, msg.Height
 	case tick:
 		m.compter()
-		return m, prochainTick()
+		return m, tea.Batch(prochainTick(), m.regarderCapture())
 	case msgIdees:
 		m.recevoirIdees(msg)
 	case msgEcriture:
 		m.recevoirEcriture(msg)
 	case msgCapture:
+		msg.g.lit = false
+		if msg.g != m.guet { // annulée pendant la lecture
+			if msg.nom != "" {
+				_ = os.Remove(filepath.Join(msg.g.ep.Dossier, "images", msg.nom))
+			}
+			break
+		}
 		if msg.err != nil {
+			m.guet = nil
 			m.annoncer("✗ Pas de capture : " + msg.err.Error())
 			break
 		}
-		if msg.idee >= 0 && msg.idee < len(msg.ep.Carnet) {
-			msg.ep.Carnet[msg.idee].Fichier = msg.nom
-			m.sauver(msg.ep)
+		if msg.nom == "" {
+			break
+		}
+		m.guet = nil
+		if e := msg.g.ep; msg.g.idee >= 0 && msg.g.idee < len(e.Carnet) {
+			e.Carnet[msg.g.idee].Fichier = msg.nom
+			m.sauver(e)
 		}
 		m.annoncer("✓ Capture images/" + msg.nom)
 	case msgMontage:
@@ -386,7 +420,7 @@ func (m *modele) ouvrirSaisie(invite string) tea.Cmd {
 func (m *modele) fermerSaisie() { m.enSaisie = false; m.saisie.Blur(); m.saisie.SetValue("") }
 
 func (m *modele) accueil() {
-	m.ecran, m.ep, m.sel = ecranAccueil, nil, 0
+	m.ecran, m.ep, m.sel, m.guet = ecranAccueil, nil, 0, nil
 	m.fermerSaisie()
 	m.episodes = listerEpisodes()
 }
@@ -547,11 +581,7 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 		case "a":
 			return m.ouvrirSaisie("Ton idée : ")
 		case "c":
-			idee := -1
-			if len(e.Carnet) > 0 && e.Carnet[m.sel].Fichier == "" {
-				idee = m.sel
-			}
-			return m.photographier(idee)
+			m.guetter()
 		case "n":
 			return m.analyser()
 		case "s":
@@ -571,6 +601,9 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 				return nil
 			}
 			e.Carnet = append(e.Carnet[:m.sel:m.sel], e.Carnet[m.sel+1:]...)
+			if m.guet != nil {
+				m.guet.idee = -1 // les index ont bougé
+			}
 			m.choisir(m.sel)
 			m.annonce = ""
 			m.sauver(e)
@@ -717,9 +750,13 @@ func (m *modele) boutons() []bouton {
 	}
 	switch m.ep.Etape {
 	case etapeCarnet:
+		capture := "Capture"
+		if m.guet != nil {
+			capture = "Annuler la capture"
+		}
 		// L'action principale : analyser tant qu'il reste des réponses à lire.
 		return []bouton{{"Analyser la session", "n", m.attente > 0}, {"Écrire le script", "tab", m.attente == 0},
-			{"Ajouter une idée", "a", false}, {"Capture", "c", false}, {"Supprimer", "d", false}, {"Session", "s", false}, {"Accueil", "esc", false}}
+			{"Ajouter une idée", "a", false}, {capture, "c", false}, {"Supprimer", "d", false}, {"Session", "s", false}, {"Accueil", "esc", false}}
 	case etapeEcriture:
 		voix := "Voix : oui"
 		if !m.voix {
@@ -940,6 +977,8 @@ func (m *modele) etat() string {
 	switch {
 	case m.occupe != "":
 		return styleAttente.Render(fmt.Sprintf("● le réalisateur %s… %d s", m.occupe, int(time.Since(m.depuis).Seconds())))
+	case m.guet != nil:
+		return styleAttente.Render("◉ fais ta capture d'écran, je la récupère")
 	case m.ep.Etape != etapeCarnet:
 		return ""
 	case m.ep.Historique == "":
@@ -979,7 +1018,7 @@ func (m *modele) corps() string {
 	switch e.Etape {
 	case etapeCarnet:
 		if len(e.Carnet) == 0 {
-			return cadre("Le carnet est vide.\n\nTravaille normalement, je ne consomme rien pendant ce temps. Appuie sur c pour capturer un moment, sur a pour noter une idée.\n\nQuand tu as fini, appuie sur n : je lis toute la session d'un coup et je note ce qui pourrait nourrir la vidéo.", l, h, 0, false)
+			return cadre("Le carnet est vide.\n\nTravaille normalement, je ne consomme rien pendant ce temps. Appuie sur c puis fais ta capture d'écran habituelle : je la range ici. Appuie sur a pour noter une idée.\n\nQuand tu as fini, appuie sur n : je lis toute la session d'un coup et je note ce qui pourrait nourrir la vidéo.", l, h, 0, false)
 		}
 		for _, i := range e.Carnet {
 			marque := " "

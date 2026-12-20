@@ -48,7 +48,7 @@ build_record() {
     say "Réalisateur claude-record"
     command -v go >/dev/null || { warn "Go introuvable : sudo dnf install -y golang"; return 1; }
     local c
-    for c in claude ffmpeg ffprobe mpv pactl grim hyprctl; do
+    for c in claude ffmpeg ffprobe mpv pactl wl-paste hyprctl; do
         command -v "$c" >/dev/null || warn "$c est introuvable : une partie de claude-record ne marchera pas."
     done
     mkdir -p "${HOME}/.local/bin"
