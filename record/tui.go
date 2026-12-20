@@ -28,7 +28,6 @@ type (
 	msgIdees struct {
 		ep       *Episode
 		idees    []Idee
-		tours    int
 		source   string
 		position int64
 		err      error
@@ -68,9 +67,8 @@ type modele struct {
 
 	occupe  string // travail de Claude en cours, vide sinon
 	depuis  time.Time
-	pause   bool
-	attente time.Time // pas de nouvel essai avant, après une erreur
-	journal string    // dernière décision du réalisateur
+	attente int    // réponses de la session pas encore analysées
+	compte  string // ce qui a été compté : fichier, position, taille
 
 	film *tournage // prise en train d'être filmée, nil sinon
 
@@ -120,30 +118,51 @@ func (m *modele) commencer(quoi string) { m.occupe, m.depuis = quoi, time.Now() 
 
 // ---- travaux en arrière-plan -----------------------------------------------
 
-// observer lit les nouveaux échanges et les confie au réalisateur.
-func (m *modele) observer() tea.Cmd {
+// compter met à jour le nombre de réponses à analyser. Claude n'est pas appelé.
+func (m *modele) compter() {
+	if m.ecran != ecranEpisode || m.ep.Etape != etapeCarnet {
+		return
+	}
+	source := m.ep.Historique
+	f, err := os.Stat(source)
+	if err != nil {
+		m.attente, m.compte = 0, ""
+		return
+	}
+	position := m.ep.Positions[source]
+	if c := fmt.Sprint(source, position, f.Size()); c != m.compte {
+		m.attente, m.compte = toursEnAttente(source, position), c
+	}
+}
+
+// analyser confie au réalisateur, en un seul appel, tout ce qui n'a pas été lu.
+func (m *modele) analyser() tea.Cmd {
 	e := m.ep
-	if m.ecran != ecranEpisode || e.Etape != etapeCarnet || e.Historique == "" || m.occupe != "" || m.pause || time.Now().Before(m.attente) {
+	if m.occupe != "" {
+		m.annoncer("Le réalisateur " + m.occupe + ", encore un instant")
+		return nil
+	}
+	if e.Historique == "" {
+		m.annoncer("Aucune session suivie : s pour en choisir une")
 		return nil
 	}
 	source := e.Historique
-	if f, err := os.Stat(source); err != nil || f.Size() == e.Positions[source] {
-		return nil
-	}
 	tours, n, position, err := nouveauxTours(source, e.Positions[source])
 	if err != nil {
-		m.attente = time.Now().Add(time.Minute)
 		m.annoncer("✗ " + err.Error())
 		return nil
 	}
 	if n == 0 {
+		e.Positions[source] = position // des tours vides ne doivent pas rester en attente
+		m.sauver(e)
+		m.annoncer("Rien de nouveau à analyser")
 		return nil
 	}
-	m.commencer(fmt.Sprintf("lit %d échange(s)", n))
+	m.commencer(fmt.Sprintf("analyse %d échange(s)", n))
 	copie := *e
 	return func() tea.Msg {
 		idees, err := chercherIdees(m.ctx, &copie, tours)
-		return msgIdees{e, idees, n, source, position, err}
+		return msgIdees{e, idees, source, position, err}
 	}
 }
 
@@ -218,9 +237,10 @@ func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.largeur, m.hauteur = msg.Width, msg.Height
 	case tick:
-		return m, tea.Batch(prochainTick(), m.observer())
+		m.compter()
+		return m, prochainTick()
 	case msgIdees:
-		return m, m.recevoirIdees(msg)
+		m.recevoirIdees(msg)
 	case msgEcriture:
 		m.recevoirEcriture(msg)
 	case msgCapture:
@@ -267,38 +287,25 @@ func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *modele) recevoirIdees(msg msgIdees) tea.Cmd {
+func (m *modele) recevoirIdees(msg msgIdees) {
 	m.occupe = ""
-	if msg.err != nil {
-		m.attente = time.Now().Add(time.Minute) // rien n'est perdu : la position n'avance pas
-		m.annoncer("✗ " + msg.err.Error())
-		return nil
+	if msg.err != nil { // rien n'est perdu : la position n'avance pas
+		m.annoncer("✗ " + msg.err.Error() + " (n pour réessayer)")
+		return
 	}
 	e := msg.ep
 	e.Positions[msg.source] = msg.position
-	heure := time.Now().Format("15:04")
-	aCapturer := -1
-	for _, i := range msg.idees {
-		i.Heure = heure
-		if i.Capturer {
-			aCapturer = len(e.Carnet)
-		}
-		i.Capturer = false
-		e.Carnet = append(e.Carnet, i)
-	}
+	premiere := len(e.Carnet)
+	e.Carnet = append(e.Carnet, msg.idees...)
 	m.sauver(e)
-	m.journal = heure + "  rien de notable"
-	if n := len(msg.idees); n > 0 {
-		m.journal = fmt.Sprintf("%s  %d idée(s) notée(s)", heure, n)
-		if m.ep == e && m.ecran == ecranEpisode && e.Etape == etapeCarnet && !m.enSaisie {
-			m.sel = len(e.Carnet) - 1
-		}
+	if len(msg.idees) == 0 {
+		m.annoncer("Rien de notable dans cette session")
+		return
 	}
-	// Après un rattrapage, l'écran ne montre plus les échanges décrits.
-	if aCapturer >= 0 && msg.tours == 1 && m.ep == e {
-		return m.photographier(aCapturer)
+	m.annoncer(fmt.Sprintf("✓ %d idée(s) notée(s)", len(msg.idees)))
+	if m.ep == e && m.ecran == ecranEpisode && e.Etape == etapeCarnet && !m.enSaisie {
+		m.choisir(premiere)
 	}
-	return nil
 }
 
 func (m *modele) recevoirEcriture(msg msgEcriture) {
@@ -339,6 +346,17 @@ func (m *modele) allerEtape(n int) tea.Cmd {
 	if n == etapeFini && m.ep.Version == 0 {
 		m.annoncer("✗ Il faut d'abord une version montée")
 		return nil
+	}
+	if m.ep.Etape == etapeCarnet && n == etapeEcriture {
+		if m.occupe != "" {
+			m.annoncer("Le réalisateur " + m.occupe + ", encore un instant")
+			return nil
+		}
+		// Sans analyse, il commencerait à écrire sans savoir ce qui s'est passé.
+		if m.compter(); m.attente > 0 && m.ep.Positions[m.ep.Historique] == 0 {
+			m.annoncer("J'analyse d'abord ta session : trie les idées, puis tab pour écrire")
+			return m.analyser()
+		}
 	}
 	m.ep.Etape, m.sel, m.defile, m.defileD = n, 0, 0, 0
 	m.fermerSaisie()
@@ -534,9 +552,14 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 				idee = m.sel
 			}
 			return m.photographier(idee)
-		case "p":
-			m.pause = !m.pause
+		case "n":
+			return m.analyser()
 		case "s":
+			if m.attente > 0 && confirme != "s" {
+				m.confirme = "s"
+				m.annoncer("Session pas encore analysée : n pour l'analyser, s encore une fois pour en changer")
+				return nil
+			}
 			return m.choisirSession(false)
 		case "d":
 			if len(e.Carnet) == 0 {
@@ -694,12 +717,9 @@ func (m *modele) boutons() []bouton {
 	}
 	switch m.ep.Etape {
 	case etapeCarnet:
-		pause := "Pause"
-		if m.pause {
-			pause = "Reprendre"
-		}
-		return []bouton{{"Écrire le script", "tab", true}, {"Ajouter une idée", "a", false}, {"Capture", "c", false},
-			{pause, "p", false}, {"Supprimer", "d", false}, {"Session", "s", false}, {"Accueil", "esc", false}}
+		// L'action principale : analyser tant qu'il reste des réponses à lire.
+		return []bouton{{"Analyser la session", "n", m.attente > 0}, {"Écrire le script", "tab", m.attente == 0},
+			{"Ajouter une idée", "a", false}, {"Capture", "c", false}, {"Supprimer", "d", false}, {"Session", "s", false}, {"Accueil", "esc", false}}
 	case etapeEcriture:
 		voix := "Voix : oui"
 		if !m.voix {
@@ -924,10 +944,10 @@ func (m *modele) etat() string {
 		return ""
 	case m.ep.Historique == "":
 		return styleDiscret.Render("aucune session suivie")
-	case m.pause:
-		return styleAttente.Render("⏸ en pause")
+	case m.attente == 0:
+		return styleDiscret.Render("rien de nouveau à analyser")
 	}
-	return styleOK.Render("● à l'écoute") + "  " + styleDiscret.Render(m.journal)
+	return styleOK.Render(fmt.Sprintf("● %d réponse(s) à analyser", m.attente))
 }
 
 func (m *modele) corps() string {
@@ -936,7 +956,7 @@ func (m *modele) corps() string {
 	switch m.ecran {
 	case ecranAccueil:
 		if len(m.episodes) == 0 {
-			return cadre("Aucun épisode pour l'instant.\n\nOuvre ta session Claude Code, puis crée un épisode : le réalisateur remplira son carnet pendant que tu travailles.", l, h, 0, false)
+			return cadre("Aucun épisode pour l'instant.\n\nOuvre ta session Claude Code, puis crée un épisode : travaille. À la fin, le réalisateur analysera la session et remplira son carnet.", l, h, 0, false)
 		}
 		for _, e := range m.episodes {
 			lignes = append(lignes, fmt.Sprintf("%-10s %s", nomsEtapes[e.Etape], e.Titre))
@@ -959,7 +979,7 @@ func (m *modele) corps() string {
 	switch e.Etape {
 	case etapeCarnet:
 		if len(e.Carnet) == 0 {
-			return cadre("Le carnet est vide.\n\nTravaille normalement : j'écoute après chaque réponse de Claude, et je note ce qui pourrait nourrir la vidéo.", l, h, 0, false)
+			return cadre("Le carnet est vide.\n\nTravaille normalement, je ne consomme rien pendant ce temps. Appuie sur c pour capturer un moment, sur a pour noter une idée.\n\nQuand tu as fini, appuie sur n : je lis toute la session d'un coup et je note ce qui pourrait nourrir la vidéo.", l, h, 0, false)
 		}
 		for _, i := range e.Carnet {
 			marque := " "

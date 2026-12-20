@@ -64,18 +64,32 @@ type entree struct {
 	Type, Subtype string
 	IsSidechain   bool
 	IsMeta        bool
+	Timestamp     time.Time
 	Origin        struct{ Kind string }
 	Message       struct{ Content json.RawMessage }
 }
 
 type bloc struct {
-	Type, Text, Name string
-	Input            map[string]any
-	Content          json.RawMessage
-	IsError          bool `json:"is_error"`
+	Type, Text string
+	Content    json.RawMessage
+	IsError    bool `json:"is_error"`
 }
 
-const tailleLot = 60000 // caractères de résumé envoyés au plus en une fois
+const tailleLot = 200000 // caractères de résumé envoyés au plus en une fois
+
+// toursEnAttente compte les réponses terminées après position, sans appeler Claude.
+func toursEnAttente(historique string, position int64) int {
+	f, err := os.Open(historique)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	if _, err := f.Seek(position, io.SeekStart); err != nil {
+		return 0
+	}
+	brut, _ := io.ReadAll(f)
+	return bytes.Count(brut, []byte(`"subtype":"turn_duration"`))
+}
 
 // nouveauxTours lit les tours terminés après position. Claude Code écrit une ligne
 // « turn_duration » à la fin de chaque réponse. Rend le résumé, le nombre de tours
@@ -94,6 +108,7 @@ func nouveauxTours(historique string, position int64) (string, int, int64, error
 		return "", 0, position, err
 	}
 	var total, tour strings.Builder
+	var reponse reponseFinale
 	n, lu, fini := 0, 0, 0
 	for {
 		i := bytes.IndexByte(brut[lu:], '\n')
@@ -107,23 +122,50 @@ func nouveauxTours(historique string, position int64) (string, int, int64, error
 			continue
 		}
 		if e.Type == "system" && e.Subtype == "turn_duration" {
+			if reponse.texte != "" {
+				tour.WriteString("Claude : " + tronquer(partieParlee(reponse.texte), 2500) + "\n")
+			}
+			reponse = reponseFinale{}
 			if tour.Len() > 0 {
 				if n > 0 && total.Len()+tour.Len() > tailleLot {
 					break // le reste ira dans le lot suivant
 				}
 				n++
-				total.WriteString("=== Échange ===\n" + tour.String() + "\n")
+				total.WriteString("=== Échange terminé à " + e.Timestamp.Local().Format("15:04:05") + " ===\n" + tour.String() + "\n")
 				tour.Reset()
 			}
 			fini = lu
 			continue
 		}
-		resumer(&tour, e)
+		resumer(&tour, &reponse, e)
 	}
 	return total.String(), n, position + int64(fini), nil
 }
 
-func resumer(b *strings.Builder, e entree) {
+// reponseFinale garde le dernier texte de Claude dans un tour : ce qu'il écrit
+// entre deux actions est remplacé par la suite.
+type reponseFinale struct {
+	texte  string
+	perime bool // une action a suivi ce texte
+}
+
+func (r *reponseFinale) ajouter(t string) {
+	if r.perime {
+		*r = reponseFinale{}
+	}
+	r.texte = strings.TrimSpace(r.texte + "\n" + t)
+}
+
+// partieParlee s'arrête au premier « --- » : la suite est un encart technique.
+func partieParlee(t string) string {
+	if avant, _, ok := strings.Cut(t, "\n---\n"); ok && strings.TrimSpace(avant) != "" {
+		return avant
+	}
+	return t
+}
+
+// resumer garde ses messages, les échecs et la réponse finale de Claude.
+func resumer(b *strings.Builder, r *reponseFinale, e entree) {
 	if e.IsSidechain || e.IsMeta || (e.Type != "user" && e.Type != "assistant") {
 		return
 	}
@@ -137,16 +179,11 @@ func resumer(b *strings.Builder, e entree) {
 	for _, x := range blocs {
 		switch {
 		case x.Type == "text" && e.Type == "assistant":
-			b.WriteString("Claude : " + tronquer(x.Text, 2500) + "\n")
+			r.ajouter(x.Text)
 		case x.Type == "text" && e.Origin.Kind == "human":
 			b.WriteString("Lui : " + tronquer(x.Text, 3000) + "\n")
 		case x.Type == "tool_use":
-			for _, cle := range []string{"description", "file_path", "query"} {
-				if v, ok := x.Input[cle].(string); ok && v != "" {
-					b.WriteString("- action de Claude : " + tronquer(v, 150) + "\n")
-					break
-				}
-			}
+			r.perime = true
 		case x.Type == "tool_result" && x.IsError:
 			b.WriteString("- ÉCHEC : " + tronquer(string(x.Content), 250) + "\n")
 		}

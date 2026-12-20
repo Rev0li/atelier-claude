@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -91,26 +92,40 @@ type Idee struct {
 	Pourquoi string `json:"pourquoi"`
 	Question string `json:"question"`
 	Image    string `json:"image"`
-	Capturer bool   `json:"capturer,omitempty"`
 	Fichier  string `json:"fichier,omitempty"`
 	DeMoi    bool   `json:"de_moi,omitempty"`
 }
 
-const tacheCarnet = `ÉTAPE CARNET. Tu observes et tu remplis ton carnet d'idées, sans écrire de script.
-On te donne les derniers échanges de sa session de travail. Relève ce qui pourrait nourrir la vidéo : un refus, un changement d'avis, un problème qui résiste, une solution, une surprise, une phrase drôle ou sincère, un résultat montrable. Beaucoup d'échanges ne donnent rien : rends alors une liste vide. Au plus 2 idées par échange ; s'il y a beaucoup d'échanges (rattrapage), couvre toute la période, avec 10 idées au plus. Ne répète pas une idée déjà dans le carnet.
+const tacheCarnet = `ÉTAPE CARNET. Tu remplis ton carnet d'idées, sans écrire de script.
+On te donne sa session de travail, une fois terminée : ses messages, les échecs, et la réponse finale de Claude à chaque échange. Lis tout avant de choisir. Relève les moments qui pourraient nourrir la vidéo : un refus, un changement d'avis, un problème qui résiste, une solution, une surprise, une phrase drôle ou sincère, un résultat montrable. Avec le recul, regroupe en une seule idée ce qui raconte la même histoire. Garde les meilleurs, 10 au plus, dans l'ordre de la session ; s'il n'y a rien, rends une liste vide. Ne répète pas une idée déjà dans le carnet.
 titre : 2 à 6 mots. quoi : ce qui s'est passé, une phrase. pourquoi : ce qui peut toucher un spectateur, une phrase. question : ce que tu voudras lui demander plus tard sur son ressenti. image : ce qu'on montrerait à l'écran.
-capturer : true seulement si la fin du DERNIER échange, encore visible dans son terminal, vaut une image. Sinon false.`
+heure : celle de l'échange, au format HH:MM.
+fichier : il prend lui-même des captures pendant la session, nommées HHMMSS.png d'après l'heure. Si l'une d'elles a été prise au moment de cette idée, son nom exact ; sinon chaîne vide. Une capture ne sert qu'une fois.`
 
-const schemaCarnet = `{"type":"object","additionalProperties":false,"required":["idees"],"properties":{"idees":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["titre","quoi","pourquoi","question","image","capturer"],"properties":{"titre":{"type":"string"},"quoi":{"type":"string"},"pourquoi":{"type":"string"},"question":{"type":"string"},"image":{"type":"string"},"capturer":{"type":"boolean"}}}}}}`
+const schemaCarnet = `{"type":"object","additionalProperties":false,"required":["idees"],"properties":{"idees":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["heure","titre","quoi","pourquoi","question","image","fichier"],"properties":{"heure":{"type":"string"},"titre":{"type":"string"},"quoi":{"type":"string"},"pourquoi":{"type":"string"},"question":{"type":"string"},"image":{"type":"string"},"fichier":{"type":"string"}}}}}}`
 
 func chercherIdees(ctx context.Context, e *Episode, tours string) ([]Idee, error) {
-	var titres []string
+	var titres, libres []string
+	prises := map[string]bool{"": true}
 	for _, i := range e.Carnet {
 		titres = append(titres, "- "+i.Titre)
+		prises[i.Fichier] = true
+	}
+	for _, f := range e.fichiers("images") {
+		if !prises[f] {
+			libres = append(libres, f)
+		}
 	}
 	var r struct{ Idees []Idee }
 	err := demander(ctx, e.Dossier, tacheCarnet,
-		"DÉJÀ DANS LE CARNET :\n"+strings.Join(titres, "\n")+"\n\nNOUVEAUX ÉCHANGES :\n"+tours, schemaCarnet, &r)
+		"DÉJÀ DANS LE CARNET :\n"+strings.Join(titres, "\n")+"\n\nCAPTURES DISPONIBLES :\n"+strings.Join(libres, "\n")+"\n\nSESSION :\n"+tours, schemaCarnet, &r)
+	for n := range r.Idees { // une capture inventée ou déjà utilisée est ignorée
+		f := r.Idees[n].Fichier
+		if prises[f] || !slices.Contains(libres, f) {
+			r.Idees[n].Fichier = ""
+		}
+		prises[f] = true
+	}
 	return r.Idees, err
 }
 
