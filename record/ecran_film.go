@@ -36,8 +36,12 @@ func prochainTickFilm(f *tournage) tea.Cmd {
 
 // filmer ouvre l'écran de cadrage pour la prise choisie.
 func (m *modele) filmer() tea.Cmd {
+	if m.ecranFilme != nil {
+		m.annoncer("✗ L'écran est en cours d'enregistrement : s pour l'arrêter")
+		return nil
+	}
 	if len(m.ep.Prises) == 0 {
-		m.annoncer("✗ Demande d'abord la liste des prises au réalisateur, à l'étape Écriture")
+		m.annoncer("✗ Demande d'abord la liste des prises au réalisateur, à l'étape Résumé")
 		return nil
 	}
 	p := m.ligneChoisie().prise
@@ -302,6 +306,8 @@ func (m *modele) corpsTournage(l, h int) string {
 			lignes = append(lignes, "○ "+x.prise.Nom)
 		case x.capture != nil:
 			lignes = append(lignes, "○ capture : "+x.capture.Nom)
+		case x.ecran != "":
+			lignes = append(lignes, "▶ "+x.ecran)
 		default:
 			lignes = append(lignes, "▣ "+x.image)
 		}
@@ -323,6 +329,9 @@ func (m *modele) corpsTournage(l, h int) string {
 	case x.capture != nil:
 		t = styleNom.Render(x.capture.Nom) + "\n" + x.capture.Quoi + "\n\n" + styleAttente.Render("○ capture à faire") +
 			"\n\n" + styleDiscret.Render("Appuie sur c, puis fais ta capture d'écran habituelle.")
+	case x.ecran != "":
+		t = styleNom.Render(x.ecran) + "\n\n" + styleOK.Render("✓ enregistrement d'écran") + "\n\n" +
+			styleDiscret.Render("Si on y parle, comme claude-voix, le montage garde cette voix et la sous-titre. Sinon, il s'en sert d'image.")
 	default:
 		t = styleNom.Render(x.image) + "\n\n" + styleDiscret.Render("Entrée pour regarder, r pour demander un changement.")
 	}
@@ -336,6 +345,8 @@ func (m *modele) revoir() tea.Cmd {
 	switch {
 	case x.image != "":
 		return m.voirImage(x.image)
+	case x.ecran != "":
+		ouvrir(filepath.Join(m.ep.Dossier, "prises", x.ecran))
 	case x.capture != nil:
 		m.annoncer("✗ Cette capture n'est pas encore faite : c pour la faire")
 	case x.prise != nil:

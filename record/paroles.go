@@ -121,7 +121,11 @@ func zonesDeParole(ctx context.Context, e *Episode, chemin string) ([][2]float64
 		return nil, ""
 	}
 	// Les 2,5 premières secondes sont le « ploc » du micro et le compte à rebours.
-	v, err := commandeFfmpeg(ctx, "-ss", "2.5", "-i", wav, "-af", "highpass=f=90,volumedetect", "-f", "null", "-")
+	saut := "2.5"
+	if estEcran(chemin) {
+		saut = "0"
+	}
+	v, err := commandeFfmpeg(ctx, "-ss", saut, "-i", wav, "-af", "highpass=f=90,volumedetect", "-f", "null", "-")
 	m := volumeMax.FindStringSubmatch(v)
 	if err != nil || m == nil || nombre(m[1]) < -30 {
 		_ = os.Remove(wav)

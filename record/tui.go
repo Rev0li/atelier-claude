@@ -83,6 +83,8 @@ type modele struct {
 	guet *guet     // capture attendue, nil sinon
 	film *tournage // prise en train d'être filmée, nil sinon
 
+	ecranFilme *filmEcran // enregistrement de l'écran en cours, nil sinon
+
 	saisie   textinput.Model
 	enSaisie bool
 	voix     bool
@@ -103,6 +105,9 @@ func nouveauModele() *modele {
 
 func (m *modele) arreter() {
 	m.annuler()
+	if m.ecranFilme != nil {
+		_ = m.ecranFilme.arreter()
+	}
 	if f := m.film; f != nil { // fermeture en pleine prise : on garde ce qui est filmé
 		f.fermer()
 		if f.aRanger {
@@ -283,7 +288,7 @@ func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.largeur, m.hauteur = msg.Width, msg.Height
 	case tick:
 		m.compter()
-		return m, tea.Batch(prochainTick(), m.regarderCapture())
+		return m, tea.Batch(prochainTick(), m.regarderCapture(), m.surveillerEcran())
 	case msgIdees:
 		m.recevoirIdees(msg)
 	case msgResume:
@@ -312,6 +317,10 @@ func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.annoncer("✓ Capture images/" + msg.nom)
 	case msgVisuels:
 		m.recevoirVisuels(msg)
+	case msgZoneEcran:
+		return m, m.recevoirZone(msg)
+	case msgEcranLance, msgEcranFini:
+		m.recevoirEcran(msg)
 	case msgPublication:
 		m.recevoirPublication(msg)
 	case msgApercu:
@@ -661,6 +670,8 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 			return m.revoir()
 		case "c":
 			m.guetter()
+		case "s":
+			return m.basculerEcran()
 		case "v":
 			return m.lancerVisuels("")
 		case "r":
@@ -673,7 +684,7 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 			}
 			return m.ouvrirSaisie("Visuel à créer : ")
 		case "o":
-			ouvrir(filepath.Join(e.Dossier, map[bool]string{true: "prises", false: "images"}[m.ligneChoisie().prise != nil]))
+			ouvrir(filepath.Join(e.Dossier, map[bool]string{true: "prises", false: "images"}[m.ligneChoisie().prise != nil || m.ligneChoisie().ecran != ""]))
 		case "e":
 			return m.editer(e.cheminResume())
 		}
@@ -843,16 +854,18 @@ func (m *modele) boutons() []bouton {
 		// L'action principale dépend de la ligne choisie.
 		var l []bouton
 		switch x := m.ligneChoisie(); {
+		case m.ecranFilme != nil:
+			return []bouton{{"Arrêter l'enregistrement", "s", true}, {"Accueil", "esc", false}}
 		case m.guet != nil:
 			l = []bouton{{"Annuler la capture", "c", true}}
 		case x.capture != nil:
 			l = []bouton{{"Capturer", "c", true}}
-		case x.image != "":
+		case x.image != "" || x.ecran != "":
 			l = []bouton{{"Regarder", "enter", true}}
 		default:
 			l = []bouton{{"Filmer", "f", true}, {"Revoir", "enter", false}}
 		}
-		return append(l, bouton{"Créer les visuels", "v", false}, bouton{"Demander un visuel", "r", false}, bouton{"Montage", "tab", false},
+		return append(l, bouton{"Filmer l'écran", "s", false}, bouton{"Créer les visuels", "v", false}, bouton{"Demander un visuel", "r", false}, bouton{"Montage", "tab", false},
 			bouton{"Ouvrir le dossier", "o", false}, bouton{"Modifier le résumé", "e", false}, bouton{"Accueil", "esc", false})
 	case etapeMontage:
 		if m.ep.Attente != nil {
@@ -1066,6 +1079,8 @@ func (m *modele) View() string {
 
 func (m *modele) etat() string {
 	switch {
+	case m.ecranFilme != nil:
+		return styleErreur.Render("● écran enregistré " + minutes(time.Since(m.ecranFilme.depuis)))
 	case m.occupe != "":
 		quoi, _ := avancement.Load().(string)
 		if quoi == "" || !strings.HasPrefix(m.occupe, "monte") {

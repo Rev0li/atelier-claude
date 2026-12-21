@@ -167,6 +167,9 @@ func relecture(ctx context.Context, e *Episode, voix map[string][]Phrase, d Deco
 		image := d.Plans[plan].Image
 		if image == "" {
 			image = "son visage"
+			if estEcran(d.Plans[plan].Prise) {
+				image = "l'enregistrement d'écran, avec sa voix"
+			}
 		}
 		fmt.Fprintf(&texte, "plan %d, de %.1f à %.1f s, %s : « %s »\n", plan+1, debut, t, image, strings.Join(dit, " "))
 	}
