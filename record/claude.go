@@ -127,7 +127,7 @@ type Idee struct {
 	DeMoi    bool   `json:"de_moi,omitempty"`
 }
 
-const tacheCarnet = `ÉTAPE CARNET. Tu remplis ton carnet d'idées, sans écrire de script.
+const tacheCarnet = `ÉTAPE CARNET. Tu remplis ton carnet d'idées, sans rien rédiger d'autre.
 On te donne sa session de travail, une fois terminée : ses messages, les échecs, et la réponse finale de Claude à chaque échange. Lis tout avant de choisir. Relève les moments qui pourraient nourrir la vidéo : un refus, un changement d'avis, un problème qui résiste, une solution, une surprise, une phrase drôle ou sincère, un résultat montrable. Avec le recul, regroupe en une seule idée ce qui raconte la même histoire. Garde les meilleurs, 10 au plus, dans l'ordre de la session ; s'il n'y a rien, rends une liste vide. Ne répète pas une idée déjà dans le carnet.
 titre : 2 à 6 mots. quoi : ce qui s'est passé, une phrase. pourquoi : ce qui peut toucher un spectateur, une phrase. question : ce que tu voudras lui demander plus tard sur son ressenti. image : ce qu'on montrerait à l'écran.
 heure : celle de l'échange, au format HH:MM.
@@ -160,7 +160,7 @@ func chercherIdees(ctx context.Context, e *Episode, tours string) ([]Idee, error
 	return r.Idees, err
 }
 
-// ---- étape 2 : la discussion -----------------------------------------------
+// ---- étape 2 : le résumé ---------------------------------------------------
 
 type Prise struct {
 	Nom  string `json:"nom"`
@@ -172,27 +172,26 @@ type Replique struct {
 	Texte string `json:"texte"`
 }
 
-type reponseEcriture struct {
+type reponseResume struct {
 	Reponse string
-	Script  string
+	Resume  string
 	Prises  []Prise
 }
 
-const tacheEcriture = `ÉTAPE ÉCRITURE. Vous construisez le script ensemble, en discutant.
-D'abord : résume la journée en deux ou trois phrases, propose deux ou trois angles, dis lequel tu préfères, et pose ta première question (« pourquoi tu fais ça ? » vient avant « que s'est-il passé ? »). Ensuite, une seule question par message. Ses réponses sont la meilleure matière : reprends ses mots. Donne un avis franc, sois chaleureux, jamais flatteur.
-reponse : ce que tu lui dis, 80 mots au plus, texte simple sans mise en forme, car c'est lu à voix haute.
-script : le script complet en Markdown dès que vous avez un angle et assez de matière, ou s'il le demande ; sinon chaîne vide, ce qui garde le script actuel. Il peut l'avoir modifié à la main : garde ses changements.
-UN SEUL sujet par vidéo : une idée qu'on peut dire en une phrase. Le reste attend un autre épisode ; dis-lui ce que tu écartes. Le script vise 35 à 60 secondes, en 3 à 5 scènes. Chaque scène a un titre « ## N. … », le texte, et une ligne « **À l'écran** : ». Seules l'ouverture et la fin s'écrivent mot à mot ; le reste en idées courtes à dire avec ses mots.
-Chaque passage en voix off a une image précise qui le montre (capture, écran, objet) : sans image, change le passage ou filme-le face caméra.
-prises : une par scène, 20 secondes au plus, donc facile à refaire. Quand tu rends un script, la liste de ce qu'il doit filmer ou enregistrer lui-même (les voix off sont filmées aussi, pour de brefs plans de coupe, mais leur nom contient toujours « voix » ; les captures d'écran manquantes se signalent dans reponse). nom : 01-ouverture, 02-voix-probleme… sans extension. quoi : une phrase de consigne. Sinon liste vide.`
+const tacheResume = `ÉTAPE RÉSUMÉ. Tu lui rends un résumé très court de sa session, et lui racontera avec ses propres mots devant la caméra. Il ne veut PAS de script : n'écris jamais une phrase à dire, ni réplique, ni accroche, ni découpage en scènes.
+resume : en Markdown, 100 mots au plus en tout. D'abord « # » et un titre simple. Puis une phrase qui dit le sujet. Puis 3 à 5 puces, dans l'ordre où c'est arrivé : ce qu'il voulait, ce qui a bloqué, ce qui a changé, le résultat. Une puce est un fait court (15 mots au plus) qui lui rappelle un moment, pas un texte à lire. Rien d'autre.
+Rends-le dès ton premier message, sans attendre ses réponses. Ensuite, change-le selon ce qu'il te dit. Il peut l'avoir modifié à la main : garde ses changements. Chaîne vide si rien ne change.
+UN SEUL sujet par vidéo : une idée qu'on peut dire en une phrase, pour 35 à 60 secondes. Choisis le plus fort et dis-lui ce que tu gardes pour un autre épisode.
+reponse : ce que tu lui dis, 50 mots au plus, texte simple sans mise en forme, car c'est lu à voix haute. Donne ton avis franchement, sans flatter. Une question au plus, seulement si la réponse changerait le résumé.
+prises : quand tu rends un résumé, ce qu'il filmera : une ouverture face caméra, une prise par puce ou par groupe de puces, une fin face caméra. 20 secondes au plus chacune, donc facile à refaire. Le nom d'une voix off contient toujours « voix » (elle est filmée aussi, pour de brefs plans de coupe). nom : 01-ouverture, 02-voix-probleme… sans extension. quoi : le sujet à raconter en quelques mots, jamais les mots à dire. Sinon liste vide.`
 
-const schemaEcriture = `{"type":"object","additionalProperties":false,"required":["reponse","script","prises"],"properties":{"reponse":{"type":"string"},"script":{"type":"string"},"prises":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["nom","quoi"],"properties":{"nom":{"type":"string"},"quoi":{"type":"string"}}}}}}`
+const schemaResume = `{"type":"object","additionalProperties":false,"required":["reponse","resume","prises"],"properties":{"reponse":{"type":"string"},"resume":{"type":"string"},"prises":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["nom","quoi"],"properties":{"nom":{"type":"string"},"quoi":{"type":"string"}}}}}}`
 
-func discuter(ctx context.Context, e *Episode, script string) (reponseEcriture, error) {
+func discuter(ctx context.Context, e *Episode, resume string) (reponseResume, error) {
 	var b strings.Builder
 	b.WriteString("CARNET D'IDÉES :\n" + e.carnetMarkdown())
 	b.WriteString("\n\nIMAGES DISPONIBLES (avec leur vue, à ouvrir avec Read si tu as besoin de savoir ce qu'elles montrent) :\n" + vues(ctx, e))
-	b.WriteString("\n\nSCRIPT ACTUEL :\n" + script + "\n\nDISCUSSION :\n")
+	b.WriteString("\n\nRÉSUMÉ ACTUEL :\n" + resume + "\n\nDISCUSSION :\n")
 	for _, r := range e.Discussion {
 		qui := "Toi"
 		if r.DeMoi {
@@ -203,7 +202,7 @@ func discuter(ctx context.Context, e *Episode, script string) (reponseEcriture, 
 	if len(e.Discussion) == 0 {
 		b.WriteString("(elle commence : à toi)\n")
 	}
-	var r reponseEcriture
-	err := demanderAvec(ctx, e.Dossier, tacheEcriture, b.String(), schemaEcriture, moyens{regarder: true}, &r)
+	var r reponseResume
+	err := demanderAvec(ctx, e.Dossier, tacheResume, b.String(), schemaResume, moyens{regarder: true}, &r)
 	return r, err
 }

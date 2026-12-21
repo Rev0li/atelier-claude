@@ -28,11 +28,11 @@ type reponseVisuels struct {
 	Captures []Prise
 }
 
-const tacheVisuels = `ÉTAPE VISUELS. Le script est écrit, il va tourner. Tu prépares avec lui ce qu'on verra pendant les passages en voix off.
-Ouvre d'abord les vues des images existantes : ne juge jamais une image sur son nom. Lis le script scène par scène, avec les lignes « À l'écran ». Un passage face caméra, ou déjà couvert par une image existante ou une prise prévue, n'a besoin de rien.
+const tacheVisuels = `ÉTAPE VISUELS. Le résumé de sa session est prêt, il va tourner en racontant avec ses propres mots. Tu prépares avec lui ce qu'on verra pendant les passages en voix off.
+Ouvre d'abord les vues des images existantes : ne juge jamais une image sur son nom. Lis le résumé point par point, avec les prises prévues. Un passage face caméra, ou déjà couvert par une image existante ou une prise prévue, n'a besoin de rien.
 Choisis pour chaque passage qui reste :
 - captures : une vraie capture d'écran, quand on parle de son outil ou d'un résultat réel. C'est la meilleure image : ne redessine jamais ce qu'il peut montrer en vrai. nom : court, en minuscules avec des tirets, sans extension. quoi : ce qu'il doit afficher et cadrer, une phrase. Ne redemande pas une capture déjà demandée.
-- visuels : une animation que tu fais dessiner, pour une idée qui ne se capture pas. nom : même règle ; reprends le nom d'une animation existante (.html) seulement pour la modifier. description : ce qu'on voit et ce qui bouge, en 2 à 5 phrases précises, en citant au besoin l'image existante à intégrer. voix : les mots du script dits à ce moment. duree : en secondes, de 3 à 10, environ 2,5 mots par seconde. 3 au plus, les plus utiles d'abord.
+- visuels : une animation que tu fais dessiner, pour une idée qui ne se capture pas. nom : même règle ; reprends le nom d'une animation existante (.html) seulement pour la modifier. description : ce qu'on voit et ce qui bouge, en 2 à 5 phrases précises, en citant au besoin l'image existante à intégrer. voix : ce qu'il dira sans doute à ce moment, en une ou deux phrases ; c'est une estimation. duree : en secondes, de 3 à 10, environ 2,5 mots par seconde. 3 au plus, les plus utiles d'abord.
 S'il fait une demande, réponds à celle-là seulement, sans rien ajouter d'autre.
 reponse : 50 mots au plus, texte simple. Ce que tu dessines, ce qu'il doit capturer, ou pourquoi rien ne manque.`
 
@@ -40,7 +40,7 @@ const schemaVisuels = `{"type":"object","additionalProperties":false,"required":
 
 func demandeVisuels(ctx context.Context, e *Episode, choisi, demande string) string {
 	var b strings.Builder
-	b.WriteString("SCRIPT :\n" + e.script() + "\n\nPRISES PRÉVUES :\n")
+	b.WriteString("RÉSUMÉ :\n" + e.resume() + "\n\nPRISES PRÉVUES :\n")
 	for _, p := range e.Prises {
 		b.WriteString("- " + p.Nom + " : " + p.Quoi + "\n")
 	}
@@ -111,7 +111,7 @@ func creerVisuels(ctx context.Context, e *Episode, choisi, demande string) (stri
 	return r.Reponse, captures, ctx.Err()
 }
 
-// voixEstimee répartit les mots du script sur la durée : la voix n'est pas encore
+// voixEstimee répartit les mots probables sur la durée : la voix n'est pas encore
 // enregistrée. Le montage refilme ensuite la page à la vraie durée.
 func voixEstimee(texte string, duree float64) string {
 	b := strings.Builder{}
@@ -195,8 +195,8 @@ func (m *modele) lancerVisuels(demande string) tea.Cmd {
 		m.annoncer("Le réalisateur " + m.occupe + ", encore un instant")
 		return nil
 	}
-	if strings.TrimSpace(e.script()) == "" && demande == "" {
-		m.annoncer("✗ Il faut d'abord un script, à l'étape Écriture")
+	if strings.TrimSpace(e.resume()) == "" && demande == "" {
+		m.annoncer("✗ Il faut d'abord un résumé, à l'étape Résumé")
 		return nil
 	}
 	choisi := m.ligneChoisie().image

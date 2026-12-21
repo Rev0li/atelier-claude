@@ -277,19 +277,19 @@ func (m *modele) corpsFilm(l, h int) string {
 		b.WriteString("\n\n" + styleDiscret.Render("Caméra") + "\n" + f.camNom + "\n\n" +
 			styleDiscret.Render("L'aperçu montre le cadre vertical du montage, en miroir."))
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, cadre(b.String(), g, h, 0, false), cadre(m.ep.script(), l-g, h, m.defileD, false))
+	return lipgloss.JoinHorizontal(lipgloss.Top, cadre(b.String(), g, h, 0, false), cadre(m.ep.resume(), l-g, h, m.defileD, false))
 }
 
-// corpsTournage : les prises et les visuels, le détail de la ligne choisie, et le script.
+// corpsTournage : les prises et les visuels, le détail de la ligne choisie, et le résumé.
 func (m *modele) corpsTournage(l, h int) string {
 	e, g := m.ep, m.largeurGauche()
-	droite := e.script()
+	droite := e.resume()
 	if e.NoteVisuels != "" {
 		droite = styleTitre.Render("Réalisateur") + "\n" + e.NoteVisuels + "\n\n" + droite
 	}
 	toutes := e.lignesTournage()
 	if len(toutes) == 0 {
-		return lipgloss.JoinHorizontal(lipgloss.Top, cadre(styleDiscret.Render("Pas de liste de prises. Demande-la au réalisateur, à l'étape Écriture."), g, h, 0, false),
+		return lipgloss.JoinHorizontal(lipgloss.Top, cadre(styleDiscret.Render("Pas de liste de prises. Demande-la au réalisateur, à l'étape Résumé."), g, h, 0, false),
 			cadre(droite, l-g, h, m.defileD, false))
 	}
 	m.sel = min(m.sel, len(toutes)-1)
