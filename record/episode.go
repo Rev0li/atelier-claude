@@ -40,6 +40,9 @@ type Episode struct {
 
 	Attente     *Attente `json:"attente,omitempty"`      // montage suspendu à ses réponses
 	NoteVisuels string   `json:"note_visuels,omitempty"` // dernière réponse du réalisateur sur les visuels
+
+	IdeesMiniature []IdeeMiniature `json:"idees_miniature,omitempty"`
+	ChoixMiniature int             `json:"choix_miniature,omitempty"` // numéro de l'idée retenue ; 0 : pas encore choisie
 }
 
 func racine() string { return filepath.Join(maison(), "Videos", "montage") }
@@ -75,7 +78,7 @@ func creerEpisode(titre, historique string) (*Episode, error) {
 }
 
 func (e *Episode) preparer() error {
-	for _, d := range []string{"images", "prises", "montage"} {
+	for _, d := range []string{"images", "prises", "photos", "montage"} {
 		if err := os.MkdirAll(filepath.Join(e.Dossier, d), 0o755); err != nil {
 			return err
 		}
