@@ -52,13 +52,13 @@ Valider la vidéo lance la préparation de ce qui manque. La liste a trois ligne
 
 - **Vidéo** : `entrée` la regarde.
 - **Description** : un titre, un texte et des mots-clés. `entrée` copie, `e` modifie, `r` demande un changement.
-- **Miniature** : Claude choisit un instant de tes prises, ton visage est détouré sur ta machine, puis il compose l'image, la regarde et la corrige. `entrée` l'ouvre, `r` demande un changement.
+- **Miniature** : Claude propose trois idées, sans rien dessiner. Choisis avec `1`, `2` ou `3` (`r` pour d'autres idées). Il te dit alors quelles photos aideraient : fais-les si tu veux et dépose-les dans `photos/` (`p`, en JPG ou PNG). `entrée` lance le dessin. Tes photos passent d'abord ; sinon ton visage vient de tes prises, si l'idée en a besoin, et il dessine le reste. Le détourage se fait sur ta machine. Ensuite `r` demande un changement, `i` revient aux idées.
 
 Refaire garde la version d'avant (`-precedente`). Le détourage passe par `uv`, qui télécharge l'outil et son modèle la première fois ; sans `uv`, la photo est utilisée telle quelle.
 
 ## Un épisode
 
-Un dossier dans `~/Videos/montage` : `episode.json` (état), `carnet.md` (copie lisible), `resume.md` et `description.md` (modifiables à la main), `images/`, `prises/`, `montage/`.
+Un dossier dans `~/Videos/montage` : `episode.json` (état), `carnet.md` (copie lisible), `resume.md` et `description.md` (modifiables à la main), `images/`, `prises/`, `photos/` (pour la miniature), `montage/`.
 
 Sur l'accueil, `d` deux fois met un épisode entier à la corbeille du bureau ; on peut l'y récupérer.
 

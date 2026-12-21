@@ -25,8 +25,6 @@ func taille(f string) (int, int) {
 
 // vues prépare ce qui manque et rend la liste à donner à Claude.
 func vues(ctx context.Context, e *Episode) string {
-	dossier := filepath.Join(e.Dossier, "montage", "vues")
-	_ = os.MkdirAll(dossier, 0o755)
 	var fichiers []string
 	for _, s := range []string{"images", "prises"} {
 		for _, f := range e.fichiers(s) {
@@ -56,6 +54,9 @@ func vues(ctx context.Context, e *Episode) string {
 func vue(ctx context.Context, e *Episode, f string) (string, error) {
 	source := filepath.Join(e.Dossier, f)
 	base := "montage/vues/" + strings.ReplaceAll(f, "/", "-")
+	if err := os.MkdirAll(filepath.Join(e.Dossier, "montage", "vues"), 0o755); err != nil {
+		return "", err
+	}
 	s, err := os.Stat(source)
 	if err != nil {
 		return "", err
