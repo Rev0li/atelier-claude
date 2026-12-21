@@ -57,13 +57,19 @@ func texteVideo(ctx context.Context, e *Episode) string {
 	brut, _ := os.ReadFile(filepath.Join(e.Dossier, "montage", fmt.Sprintf("v%d.json", e.Version)))
 	if json.Unmarshal(brut, &d) == nil && verifier(e, voix, d) == nil {
 		for _, m := range decouper(e, voix, d) {
-			dit = append(dit, m.phrase.texte())
+			t := m.phrase.texte()
+			if estEcran(m.prise) {
+				t = "(voix du PC : " + t + ")"
+			}
+			dit = append(dit, t)
 		}
 		return strings.Join(dit, " ")
 	}
 	for _, f := range e.fichiers("prises") {
 		for _, p := range voix[f] {
-			dit = append(dit, p.texte())
+			if !estEcran(f) {
+				dit = append(dit, p.texte())
+			}
 		}
 	}
 	return "(prises entières, avec les essais ratés)\n" + strings.Join(dit, " ")
@@ -202,7 +208,7 @@ func planchesVisages(ctx context.Context, e *Episode) (string, error) {
 		source := filepath.Join(e.Dossier, "prises", f)
 		s, err := os.Stat(source)
 		d := dureeVideo(source)
-		if !estVideo(f) || err != nil || d == 0 {
+		if !estVideo(f) || estEcran(f) || err != nil || d == 0 {
 			continue
 		}
 		nom := strings.ReplaceAll(strings.TrimSuffix(f, filepath.Ext(f)), "%", "_")

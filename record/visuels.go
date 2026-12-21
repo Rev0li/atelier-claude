@@ -152,10 +152,12 @@ func apercu(ctx context.Context, e *Episode, fichier string, duree float64) (str
 
 // ---- la liste du tournage --------------------------------------------------
 
-// ligneTournage est une prise, une capture à faire, ou une image prête.
+// ligneTournage est une prise, une capture à faire, un enregistrement d'écran, ou
+// une image prête.
 type ligneTournage struct {
 	prise   *Prise
 	capture *Prise
+	ecran   string
 	image   string
 }
 
@@ -163,6 +165,11 @@ func (e *Episode) lignesTournage() []ligneTournage {
 	var l []ligneTournage
 	for i := range e.Prises {
 		l = append(l, ligneTournage{prise: &e.Prises[i]})
+	}
+	for _, f := range e.fichiers("prises") {
+		if estEcran(f) {
+			l = append(l, ligneTournage{ecran: f})
+		}
 	}
 	images := e.fichiers("images")
 	faites := map[string]bool{}

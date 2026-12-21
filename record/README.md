@@ -29,6 +29,12 @@ Claude Code efface ses vieux historiques (30 jours par défaut) : lance l'analys
 
 Refaire une prise garde la précédente dans `prises/anciennes/`. Les réglages sont dans `~/.config/claude-record.json`.
 
+## Filmer l'écran
+
+Au tournage, `s` enregistre l'écran et le son du PC : une démonstration, ou une réponse lue par claude-voix. Clique une fenêtre, ou trace une zone ; le cadre reste au même endroit de l'écran, même si tu changes d'espace de travail. `s` arrête. Le fichier va dans `prises/` (`ecran-HHMMSS.mkv`).
+
+Si on y parle, le montage transcrit cette voix, la sous-titre et la garde avec son image. Sinon, il s'en sert d'image sous ta voix. Ton micro n'est pas enregistré, mais tout ce qui sort du PC l'est, musique et notifications comprises.
+
 ## Les visuels
 
 Au tournage, `v` demande au réalisateur ce qui manque à l'image pour les passages en voix off. Il dessine jusqu'à trois animations, et ajoute à la liste les vraies captures d'écran que tu dois faire : choisis-en une, `c`, puis ta capture habituelle. `entrée` montre un visuel, `r` en demande un nouveau ou un changement. Le montage s'en sert ensuite, recalés sur ta vraie voix.
@@ -88,6 +94,7 @@ Claude choisit la musique, son volume et le plan où elle s'arrête. Chaque brui
 | `claude.go` | les appels à `claude -p` et la consigne de chaque étape |
 | `suivi.go` | lecture de l'historique de Claude Code, captures |
 | `filmer.go`, `ecran_film.go` | la webcam, le micro, l'aperçu et leur écran |
+| `capture_ecran.go` | l'enregistrement de l'écran et du son du PC |
 | `paroles.go` | la transcription des prises, découpée aux silences |
 | `regard.go` | ce que Claude regarde, ses questions, le zoom et le nettoyage du son |
 | `montage.go` | le découpage demandé à Claude, les coupes et les sous-titres |
@@ -98,6 +105,6 @@ Claude choisit la musique, son volume et le plan où elle s'arrête. Chaque brui
 | `episode.go` | les fichiers d'un épisode |
 | `tui.go` | l'interface |
 
-Prévu pour Linux avec Hyprland (`hyprctl` ; captures : `wl-paste` et `wl-copy`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv`, `pactl`, `whisper-server` et un Chromium ; `uv` pour détourer la miniature.
+Prévu pour Linux avec Hyprland (`hyprctl` ; captures : `wl-paste` et `wl-copy` ; écran : `wf-recorder` et `slurp`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv`, `pactl`, `whisper-server` et un Chromium ; `uv` pour détourer la miniature.
 
 Claude rend du texte, et le programme fait le reste. Son seul outil est la lecture de fichiers, pour regarder les images, les animations et la vidéo montée.

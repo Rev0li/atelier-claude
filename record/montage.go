@@ -79,6 +79,7 @@ plans : dans l'ordre de la vidéo.
 - zone_fin : où le mouvement arrive, mêmes règles. Sert à descendre dans une longue page ou à se rapprocher d'un détail. Liste vide : presque fixe. Un mouvement doit rester lent assez pour qu'on lise.
 - depart : pour une vidéo montrée, la seconde où elle commence. Sinon 0.
 - Une voix off filmée (nom avec « voix », fichier vidéo) permet des plans de coupe sur lui : reviens à son visage (image vide) une à trois fois au milieu de la voix off, entre deux images, dans un plan à part d'une phrase courte de 1 à 3 secondes. Les réactions (« bof », « pas fan ») et les phrases qui tranchent s'y prêtent le mieux : garde-les. Jamais juste avant ou après un autre plan de visage, ouverture et fin comprises. Termine sur son visage si la fin est filmée. Une prise de son seul (.wav) sans image donne de grands mots sur fond sombre : 4 secondes de suite au plus.
+- Un enregistrement d'écran (prise « ecran-… ») montre son PC : une démonstration, ou Claude qui lui répond à voix haute (claude-voix). S'il a des phrases, fais-en des plans avec image vide : on voit l'écran en direct et on entend sa voix, dans la même synchronisation. Mets zone pour cadrer sur la partie utile (zone_fin vide). C'est une preuve forte et un bon contraste avec sa voix : garde des extraits courts, et ne fais jamais passer cette voix pour la sienne. Sans phrase, il sert d'image « prises/… » sous sa voix, avec depart et zone.
 - titre : 2 à 5 mots affichés en haut pendant le plan, rarement ; sinon vide.
 - sous_titre : vide, car les sous-titres viennent de la voix. Seulement pour une phrase en anglais : sa traduction française.
 illustrations : les animations que tu fais dessiner, ou redessiner. nom : court, en minuscules avec des tirets ; reprends le nom existant pour la modifier. description : ce qu'on voit et ce qui bouge, en 2 à 6 phrases précises, avec les zones en pixels des captures à intégrer, et ce qu'on doit comprendre. Utilise-la ensuite comme image « images/nom.html », dans un seul plan ou des plans qui se suivent. Pour montrer simplement une partie d'une capture, la zone suffit : réserve l'animation à ce qu'elle seule explique (avant et après, transformation, idée abstraite). 4 au plus par version. Liste vide si rien n'est à dessiner.
@@ -252,11 +253,15 @@ func demandeMontage(e *Episode, voix map[string][]Phrase, images, retours string
 	var b strings.Builder
 	b.WriteString("RÉSUMÉ :\n" + e.resume() + "\n\nPRISES PARLÉES :\n")
 	for _, f := range e.fichiers("prises") {
-		if len(voix[f]) == 0 {
+		if estEcran(f) && len(voix[f]) > 0 {
+			l, h := taille(filepath.Join(e.Dossier, "prises", f))
+			fmt.Fprintf(&b, "\n%s : ENREGISTREMENT D'ÉCRAN (%dx%d) ; on entend la voix du PC, pas la sienne\n", f, l, h)
+		} else if len(voix[f]) == 0 {
 			fmt.Fprintf(&b, "\n%s : sans parole, utilisable comme image « prises/%s »\n", f, f)
 			continue
+		} else {
+			fmt.Fprintf(&b, "\n%s\n", f)
 		}
-		fmt.Fprintf(&b, "\n%s\n", f)
 		for i, p := range voix[f] {
 			fmt.Fprintf(&b, "%d. (%.1f s) %s\n", i+1, p.Fin-p.Debut, p.texte())
 		}
@@ -319,16 +324,20 @@ func verifier(e *Episode, voix map[string][]Phrase, d Decoupage) error {
 		if len(p.Zone) == 0 && len(p.ZoneFin) == 0 {
 			continue
 		}
-		if p.Image == "" || estAnimation(p.Image) {
-			return fmt.Errorf("plan %d : une zone ne vaut que pour une image fixe ou une vidéo", i+1)
+		montree := p.Image
+		if montree == "" && estEcran(p.Prise) {
+			montree = "prises/" + p.Prise
+		}
+		if montree == "" || estAnimation(montree) {
+			return fmt.Errorf("plan %d : une zone ne vaut que pour une image fixe, une vidéo ou un enregistrement d'écran", i+1)
 		}
 		if len(p.Zone) == 0 {
 			return fmt.Errorf("plan %d : zone_fin sans zone", i+1)
 		}
-		l, h := taille(filepath.Join(e.Dossier, p.Image))
+		l, h := taille(filepath.Join(e.Dossier, montree))
 		for nom, z := range map[string][]int{"zone": p.Zone, "zone_fin": p.ZoneFin} {
 			if err := verifierZone(nom, z, l, h); err != nil {
-				return fmt.Errorf("plan %d, %s : %w", i+1, p.Image, err)
+				return fmt.Errorf("plan %d, %s : %w", i+1, montree, err)
 			}
 		}
 	}
@@ -442,6 +451,9 @@ func decouper(e *Episode, voix map[string][]Phrase, d Decoupage) []morceau {
 					m.depart, m.zone = p.Depart, p.Zone
 				}
 			}
+			if p.Image == "" && estEcran(p.Prise) {
+				m.zone = p.Zone
+			}
 			m.avance = dansPlan
 			if estVideo(p.Image) || estAnimation(p.Image) {
 				m.avance = montre[p.Image]
@@ -513,6 +525,17 @@ const (
 	format  = "fps=30,setsar=1,scale=out_range=tv,format=yuv420p"
 )
 
+// cadrer montre une partie d'une vidéo, ou toute la vidéo si zone est vide, dans
+// la fenêtre au-dessus des sous-titres.
+func cadrer(zone []int) string {
+	coupe := ""
+	if len(zone) == 4 {
+		coupe = fmt.Sprintf("crop=%d:%d:%d:%d,", zone[2], zone[3], zone[0], zone[1])
+	}
+	return coupe + fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:%d+(%d-ih)/2:color=0x14151c",
+		cadreL, cadreH, cadreY, cadreH)
+}
+
 // arguments fabrique la commande qui rend un morceau, image et son.
 func (m morceau) arguments(sortie string) []string {
 	duree := float64(m.images) / ips
@@ -526,6 +549,9 @@ func (m morceau) arguments(sortie string) []string {
 	case m.source == "" && !estVideo(m.prise):
 		a = append(a, "-f", "lavfi", "-i", "color=c=0x15151a:s=1080x1920:r=30")
 		image = "[1:v]" + format
+	case m.source == "" && estEcran(m.prise):
+		a = append(a, "-ss", fmt.Sprintf("%.3f", m.debut), "-i", m.prise)
+		image = "[1:v]" + cadrer(m.zone) + fmt.Sprintf(",tpad=stop_mode=clone:stop_duration=1,setpts=(PTS-STARTPTS)/%.3f,", m.vitesse) + format
 	case m.source == "":
 		a = append(a, "-ss", fmt.Sprintf("%.3f", m.debut), "-i", m.prise)
 		image = "[1:v]" + remplir
@@ -535,14 +561,13 @@ func (m morceau) arguments(sortie string) []string {
 		image += fmt.Sprintf(",setpts=(PTS-STARTPTS)/%.3f,", m.vitesse) + format
 	case estVideo(m.source):
 		depart := m.depart + float64(m.avance)/ips
-		if filepath.Base(filepath.Dir(m.source)) == "prises" {
+		if filepath.Base(filepath.Dir(m.source)) == "prises" && !estEcran(m.source) {
 			depart += 4 // le compte à rebours
 		}
 		a = append(a, "-stream_loop", "-1", "-ss", fmt.Sprintf("%.3f", depart), "-i", m.source)
 		image = "[1:v]" + remplir + "," + format
-		if len(m.zone) == 4 {
-			image = fmt.Sprintf("[1:v]crop=%d:%d:%d:%d,scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:%d+(%d-ih)/2:color=0x14151c,",
-				m.zone[2], m.zone[3], m.zone[0], m.zone[1], cadreL, cadreH, cadreY, cadreH) + format
+		if len(m.zone) == 4 || estEcran(m.source) {
+			image = "[1:v]" + cadrer(m.zone) + "," + format
 		}
 	default:
 		// Capture entière au-dessus des sous-titres, sur la couleur de son coin,
@@ -570,11 +595,13 @@ func assembler(ctx context.Context, e *Episode, voix map[string][]Phrase, d Deco
 	l := decouper(e, voix, d)
 	for i, m := range l {
 		prise := d.Plans[m.plan].Prise
-		if l[i].son, err = sonNet(ctx, e, prise, voix[prise]); err != nil {
-			return 0, err
+		if !estEcran(prise) { // le son du PC n'a pas de bruit de fond
+			if l[i].son, err = sonNet(ctx, e, prise, voix[prise]); err != nil {
+				return 0, err
+			}
 		}
 		p := d.Plans[m.plan]
-		if len(p.Zone) != 4 || estVideo(p.Image) {
+		if len(p.Zone) != 4 || p.Image == "" || estVideo(p.Image) {
 			continue
 		}
 		page := filepath.Join(tmp, fmt.Sprintf("zoom-%d.html", m.plan))
