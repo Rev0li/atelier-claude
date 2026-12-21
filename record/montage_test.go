@@ -84,25 +84,6 @@ func TestAnimation(t *testing.T) {
 	}
 }
 
-func TestMiniature(t *testing.T) {
-	if _, err := outilChrome(); err != nil {
-		t.Skip(err)
-	}
-	e := &Episode{Dossier: t.TempDir()}
-	if err := e.preparer(); err != nil {
-		t.Fatal(err)
-	}
-	if verifierMiniature(e, Miniature{Titre: "a", Image: "images/../../x.png"}) == nil {
-		t.Fatal("image acceptée à tort")
-	}
-	if err := dessinerMiniature(context.Background(), e, Miniature{Titre: "L'été <b>", SousTitre: "100 % simple"}); err != nil {
-		t.Fatal(err)
-	}
-	if b, err := os.ReadFile(e.cheminMiniature()); err != nil || !strings.HasPrefix(string(b), "\x89PNG") {
-		t.Fatal("pas de PNG", err)
-	}
-}
-
 func TestVerifierEtSousTitres(t *testing.T) {
 	e := &Episode{Dossier: t.TempDir()}
 	voix := map[string][]Phrase{"a.wav": {{1, 2, []Mot{{1.2, "Bonjour."}}}, {3, 4, []Mot{{3.1, "{Salut}"}}}}}

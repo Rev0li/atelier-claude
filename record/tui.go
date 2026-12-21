@@ -32,10 +32,10 @@ type (
 		position int64
 		err      error
 	}
-	msgEcriture struct {
+	msgResume struct {
 		ep     *Episode
-		r      reponseEcriture
-		script string // script envoyé, pour repérer une retouche faite entre-temps
+		r      reponseResume
+		resume string // résumé envoyé, pour repérer une retouche faite entre-temps
 		err    error
 	}
 	msgCapture struct {
@@ -182,10 +182,10 @@ func (m *modele) parler() tea.Cmd {
 	m.commencer("réfléchit")
 	copie := *e
 	copie.Discussion = append([]Replique{}, e.Discussion...)
-	script := e.script()
+	resume := e.resume()
 	return func() tea.Msg {
-		r, err := discuter(m.ctx, &copie, script)
-		return msgEcriture{e, r, script, err}
+		r, err := discuter(m.ctx, &copie, resume)
+		return msgResume{e, r, resume, err}
 	}
 }
 
@@ -286,8 +286,8 @@ func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(prochainTick(), m.regarderCapture())
 	case msgIdees:
 		m.recevoirIdees(msg)
-	case msgEcriture:
-		m.recevoirEcriture(msg)
+	case msgResume:
+		m.recevoirResume(msg)
 	case msgCapture:
 		msg.g.lit = false
 		if msg.g != m.guet { // annulée pendant la lecture
@@ -312,6 +312,8 @@ func (m *modele) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.annoncer("✓ Capture images/" + msg.nom)
 	case msgVisuels:
 		m.recevoirVisuels(msg)
+	case msgPublication:
+		m.recevoirPublication(msg)
 	case msgApercu:
 		if msg.err != nil {
 			m.annoncer("✗ Aperçu : " + msg.err.Error())
@@ -379,7 +381,7 @@ func (m *modele) recevoirIdees(msg msgIdees) {
 	}
 }
 
-func (m *modele) recevoirEcriture(msg msgEcriture) {
+func (m *modele) recevoirResume(msg msgResume) {
 	m.occupe = ""
 	if msg.err != nil {
 		m.annoncer("✗ " + msg.err.Error() + " (ctrl+r pour réessayer)")
@@ -388,22 +390,22 @@ func (m *modele) recevoirEcriture(msg msgEcriture) {
 	e := msg.ep
 	e.Discussion = append(e.Discussion, Replique{Texte: msg.r.Reponse})
 	m.defile = 0
-	if s := strings.TrimSpace(msg.r.Script); s != "" {
-		if e.script() != msg.script {
+	if s := strings.TrimSpace(msg.r.Resume); s != "" {
+		if e.resume() != msg.resume {
 			// Modifié pendant la réflexion : la version de l'utilisateur gagne.
-			_ = ecrire(filepath.Join(e.Dossier, "script-propose.md"), []byte(s+"\n"))
-			m.annoncer("Tu as modifié le script entre-temps : ma version est dans script-propose.md")
+			_ = ecrire(filepath.Join(e.Dossier, "resume-propose.md"), []byte(s+"\n"))
+			m.annoncer("Tu as modifié le résumé entre-temps : ma version est dans resume-propose.md")
 		} else {
-			if msg.script != "" {
-				_ = ecrire(filepath.Join(e.Dossier, "script-precedent.md"), []byte(msg.script))
+			if msg.resume != "" {
+				_ = ecrire(filepath.Join(e.Dossier, "resume-precedent.md"), []byte(msg.resume))
 			}
-			if err := ecrire(e.cheminScript(), []byte(s+"\n")); err != nil {
+			if err := ecrire(e.cheminResume(), []byte(s+"\n")); err != nil {
 				m.annoncer("✗ " + err.Error())
 			}
 			if len(msg.r.Prises) > 0 {
 				e.Prises = msg.r.Prises
 			}
-			m.annoncer("✓ Script mis à jour")
+			m.annoncer("✓ Résumé mis à jour")
 		}
 	}
 	m.sauver(e)
@@ -418,26 +420,30 @@ func (m *modele) allerEtape(n int) tea.Cmd {
 		m.annoncer("✗ Il faut d'abord une version montée")
 		return nil
 	}
-	if m.ep.Etape == etapeCarnet && n == etapeEcriture {
+	if m.ep.Etape == etapeCarnet && n == etapeResume {
 		if m.occupe != "" {
 			m.annoncer("Le réalisateur " + m.occupe + ", encore un instant")
 			return nil
 		}
-		// Sans analyse, il commencerait à écrire sans savoir ce qui s'est passé.
+		// Sans analyse, il résumerait sans savoir ce qui s'est passé.
 		if m.compter(); m.attente > 0 && m.ep.Positions[m.ep.Historique] == 0 {
-			m.annoncer("J'analyse d'abord ta session : trie les idées, puis tab pour écrire")
+			m.annoncer("J'analyse d'abord ta session : trie les idées, puis tab pour le résumé")
 			return m.analyser()
 		}
 	}
 	m.ep.Etape, m.sel, m.defile, m.defileD = n, 0, 0, 0
 	m.fermerSaisie()
 	m.sauver(m.ep)
+	if n == etapeFini {
+		return m.preparerPublication()
+	}
 	return m.entrer()
 }
 
-// entrer prépare l'étape courante : en écriture, le réalisateur parle le premier.
+// entrer prépare l'étape courante : au résumé, le réalisateur parle le premier ;
+// à l'étape Validé, il prépare ce qui manque pour publier.
 func (m *modele) entrer() tea.Cmd {
-	if m.ep.Etape != etapeEcriture {
+	if m.ep.Etape != etapeResume {
 		return nil
 	}
 	cmd := m.ouvrirSaisie("Toi : ")
@@ -462,12 +468,12 @@ func (m *modele) accueil() {
 	m.episodes = listerEpisodes()
 }
 
-func (m *modele) editer() tea.Cmd {
+func (m *modele) editer(chemin string) tea.Cmd {
 	editeur := os.Getenv("EDITOR")
 	if editeur == "" {
 		editeur = "nano"
 	}
-	return tea.ExecProcess(exec.Command("sh", "-c", editeur+` "$1"`, "sh", m.ep.cheminScript()),
+	return tea.ExecProcess(exec.Command("sh", "-c", editeur+` "$1"`, "sh", chemin),
 		func(err error) tea.Msg { return msgEdite{err} })
 }
 
@@ -481,6 +487,8 @@ func (m *modele) taille() int { // nombre de lignes choisissables
 		return len(m.ep.Carnet)
 	case m.ep.Etape == etapeTournage:
 		return len(m.ep.lignesTournage())
+	case m.ep.Etape == etapeFini:
+		return len(lignesFini)
 	}
 	return 0
 }
@@ -667,9 +675,11 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 		case "o":
 			ouvrir(filepath.Join(e.Dossier, map[bool]string{true: "prises", false: "images"}[m.ligneChoisie().prise != nil]))
 		case "e":
-			return m.editer()
+			return m.editer(e.cheminResume())
 		}
-	case etapeMontage, etapeFini:
+	case etapeFini:
+		return m.toucheFini(t)
+	case etapeMontage:
 		switch t {
 		case "o":
 			if _, err := os.Stat(e.cheminChoix()); err == nil && e.Attente != nil {
@@ -684,9 +694,6 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 				ouvrir(e.video())
 			}
 		case "m", "r":
-			if e.Etape == etapeFini {
-				return nil
-			}
 			if m.occupe != "" {
 				m.annoncer("Le réalisateur travaille déjà")
 				return nil
@@ -710,10 +717,10 @@ func (m *modele) toucheEpisode(t, confirme string) tea.Cmd {
 
 func (m *modele) toucheSaisie(msg tea.KeyMsg, t string) tea.Cmd {
 	e := m.ep
-	ecriture := e.Etape == etapeEcriture
+	auResume := e.Etape == etapeResume
 	switch t {
 	case "esc":
-		if ecriture {
+		if auResume {
 			m.accueil()
 		} else {
 			m.fermerSaisie()
@@ -729,16 +736,16 @@ func (m *modele) toucheSaisie(msg tea.KeyMsg, t string) tea.Cmd {
 		m.defileD = max(m.defileD+map[string]int{"up": -2, "down": 2}[t], 0)
 		return nil
 	case "ctrl+e":
-		if ecriture {
-			return m.editer()
+		if auResume {
+			return m.editer(e.cheminResume())
 		}
 	case "ctrl+v":
-		if ecriture {
+		if auResume {
 			m.voix = !m.voix
 			return nil
 		}
 	case "ctrl+r":
-		if ecriture && m.occupe == "" && (len(e.Discussion) == 0 || e.Discussion[len(e.Discussion)-1].DeMoi) {
+		if auResume && m.occupe == "" && (len(e.Discussion) == 0 || e.Discussion[len(e.Discussion)-1].DeMoi) {
 			return m.parler()
 		}
 		return nil
@@ -757,7 +764,7 @@ func (m *modele) toucheSaisie(msg tea.KeyMsg, t string) tea.Cmd {
 			m.fermerSaisie()
 			m.sel = len(e.Carnet) - 1
 			m.sauver(e)
-		case etapeEcriture:
+		case etapeResume:
 			e.Discussion = append(e.Discussion, Replique{DeMoi: true, Texte: texte})
 			m.saisie.SetValue("")
 			m.defile = 0
@@ -769,6 +776,9 @@ func (m *modele) toucheSaisie(msg tea.KeyMsg, t string) tea.Cmd {
 		case etapeMontage:
 			m.fermerSaisie()
 			return m.lancerMontage(texte)
+		case etapeFini:
+			m.fermerSaisie()
+			return m.publier(texte, m.sel)
 		}
 		return nil
 	}
@@ -810,7 +820,7 @@ func (m *modele) boutons() []bouton {
 	if m.film != nil {
 		return m.boutonsFilm()
 	}
-	if m.enSaisie && m.ep.Etape != etapeEcriture {
+	if m.enSaisie && m.ep.Etape != etapeResume {
 		return []bouton{{"Valider", "enter", true}, {"Annuler", "esc", false}}
 	}
 	switch m.ep.Etape {
@@ -820,14 +830,14 @@ func (m *modele) boutons() []bouton {
 			capture = "Annuler la capture"
 		}
 		// L'action principale : analyser tant qu'il reste des réponses à lire.
-		return []bouton{{"Analyser la session", "n", m.attente > 0}, {"Écrire le script", "tab", m.attente == 0},
+		return []bouton{{"Analyser la session", "n", m.attente > 0}, {"Faire le résumé", "tab", m.attente == 0},
 			{"Ajouter une idée", "a", false}, {capture, "c", false}, {"Supprimer", "d", false}, {"Session", "s", false}, {"Accueil", "esc", false}}
-	case etapeEcriture:
+	case etapeResume:
 		voix := "Voix : oui"
 		if !m.voix {
 			voix = "Voix : non"
 		}
-		return []bouton{{"Envoyer", "enter", true}, {"Modifier le script", "ctrl+e", false}, {voix, "ctrl+v", false},
+		return []bouton{{"Envoyer", "enter", true}, {"Modifier le résumé", "ctrl+e", false}, {voix, "ctrl+v", false},
 			{"Tournage", "tab", false}, {"Accueil", "esc", false}}
 	case etapeTournage:
 		// L'action principale dépend de la ligne choisie.
@@ -843,7 +853,7 @@ func (m *modele) boutons() []bouton {
 			l = []bouton{{"Filmer", "f", true}, {"Revoir", "enter", false}}
 		}
 		return append(l, bouton{"Créer les visuels", "v", false}, bouton{"Demander un visuel", "r", false}, bouton{"Montage", "tab", false},
-			bouton{"Ouvrir le dossier", "o", false}, bouton{"Modifier le script", "e", false}, bouton{"Accueil", "esc", false})
+			bouton{"Ouvrir le dossier", "o", false}, bouton{"Modifier le résumé", "e", false}, bouton{"Accueil", "esc", false})
 	case etapeMontage:
 		if m.ep.Attente != nil {
 			return []bouton{{"Répondre", "r", true}, {"Décide pour moi", "m", false}, {"Voir les choix", "o", false},
@@ -854,7 +864,7 @@ func (m *modele) boutons() []bouton {
 		}
 		return []bouton{{"Regarder", "enter", true}, {"Donner mes retours", "r", false}, {"Valider", "v", false}, {"Accueil", "esc", false}}
 	}
-	return []bouton{{"Regarder", "enter", true}, {"Ouvrir le dossier", "o", false}, {"Accueil", "esc", false}}
+	return m.boutonsFini()
 }
 
 func (b bouton) rendre() string {
@@ -905,7 +915,7 @@ func (m *modele) souris(msg tea.MouseMsg) tea.Cmd {
 		if msg.Button == tea.MouseButtonWheelUp {
 			pas = -2
 		}
-		if m.ecran == ecranEpisode && m.ep.Etape == etapeEcriture && msg.X < m.largeur/2 {
+		if m.ecran == ecranEpisode && m.ep.Etape == etapeResume && msg.X < m.largeur/2 {
 			m.defile = max(m.defile-pas, 0)
 		} else if m.film == nil && m.taille() > 0 && (m.ecran != ecranEpisode || msg.X < m.largeurGauche()) {
 			m.choisir(m.sel + pas/2)
@@ -1115,7 +1125,7 @@ func (m *modele) corps() string {
 			lignes = append(lignes, i.Heure+" "+marque+" "+i.Titre)
 		}
 		return lipgloss.JoinHorizontal(lipgloss.Top, m.liste(lignes, g), cadre(detail(e.Carnet[m.sel]), l-g, h, m.defileD, false))
-	case etapeEcriture:
+	case etapeResume:
 		var b strings.Builder
 		for _, r := range e.Discussion {
 			if r.DeMoi {
@@ -1124,11 +1134,11 @@ func (m *modele) corps() string {
 				b.WriteString(styleTitre.Render("Réalisateur") + "\n" + r.Texte + "\n\n")
 			}
 		}
-		script := e.script()
-		if script == "" {
-			script = styleDiscret.Render("Le script apparaîtra ici.")
+		resume := e.resume()
+		if resume == "" {
+			resume = styleDiscret.Render("Le résumé de ta session apparaîtra ici. Tu raconteras le reste avec tes mots.")
 		}
-		return lipgloss.JoinHorizontal(lipgloss.Top, cadre(strings.TrimSpace(b.String()), l/2, h, m.defile, true), cadre(script, l-l/2, h, m.defileD, false))
+		return lipgloss.JoinHorizontal(lipgloss.Top, cadre(strings.TrimSpace(b.String()), l/2, h, m.defile, true), cadre(resume, l-l/2, h, m.defileD, false))
 	case etapeTournage:
 		return m.corpsTournage(l, h)
 	case etapeMontage:
@@ -1149,7 +1159,7 @@ func (m *modele) corps() string {
 		}
 		return cadre(t, l, h, m.defileD, false)
 	}
-	return cadre(styleOK.Render("✓ Vidéo validée")+"\n\n"+e.video()+"\n\nRien n'est publié : c'est toi qui la mets en ligne.", l, h, 0, false)
+	return m.corpsFini(l, h)
 }
 
 func detail(i Idee) string {

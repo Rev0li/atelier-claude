@@ -31,7 +31,7 @@ Mise en page :
 - Une capture doit être cadrée sur la partie dont on parle, assez grande pour être lue, et jamais coupée au milieu d'un mot. Un cadre ou une flèche tombe exactement sur ce qu'il désigne.
 - Commence par un état déjà lisible dès t=0, puis un mouvement continu avec des départs et arrivées doux. Une seule idée claire, compréhensible sans le son.
 Style de la vidéo : fond #14151c, cadres fins #575d78 à coins arrondis, texte #e6e8ef en "JetBrainsMono Nerd Font", monospace ; rose #ff87d7 pour l'onglet ou le bouton actif (texte noir) ; bleu #00afff pour les titres ; gris #808080 ; vert #00d787 ; rouge #e5484d pour un refus. Grands titres en Montserrat gras.
-claude-record est une interface de terminal : en-tête « 🎬 claude-record », onglets « 1 Carnet  2 Écriture  3 Tournage  4 Montage  5 Validé », un cadre, et en bas une rangée de boutons rectangulaires sur fond #3a3a3a comme « Capture [c] ».
+claude-record est une interface de terminal : en-tête « 🎬 claude-record », onglets « 1 Carnet  2 Résumé  3 Tournage  4 Montage  5 Validé », un cadre, et en bas une rangée de boutons rectangulaires sur fond #3a3a3a comme « Capture [c] ».
 html : la page complète.`
 
 const schemaIllustration = `{"type":"object","additionalProperties":false,"required":["html"],"properties":{"html":{"type":"string"}}}`
@@ -43,7 +43,7 @@ var nomIllustration = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,50}$`)
 
 func estAnimation(f string) bool { return strings.HasSuffix(f, ".html") }
 
-var appelImage = regexp.MustCompile(`\{\{(images/[^{}/]+)\}\}`)
+var appelImage = regexp.MustCompile(`\{\{((?:images|montage/visages)/[^{}/]+)\}\}`)
 
 // integrer remplace les {{images/…}} par les images elles-mêmes.
 func integrer(e *Episode, html string) (string, error) {

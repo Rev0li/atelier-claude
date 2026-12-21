@@ -14,16 +14,16 @@ import (
 
 const (
 	etapeCarnet = iota
-	etapeEcriture
+	etapeResume
 	etapeTournage
 	etapeMontage
 	etapeFini
 )
 
-var nomsEtapes = []string{"Carnet", "Écriture", "Tournage", "Montage", "Validé"}
+var nomsEtapes = []string{"Carnet", "Résumé", "Tournage", "Montage", "Validé"}
 
-// Episode est enregistré dans <dossier>/episode.json. Le script reste un simple
-// fichier script.md, que l'utilisateur peut modifier avec n'importe quel éditeur.
+// Episode est enregistré dans <dossier>/episode.json. Le résumé reste un simple
+// fichier resume.md, que l'utilisateur peut modifier avec n'importe quel éditeur.
 type Episode struct {
 	Dossier    string           `json:"-"`
 	Titre      string           `json:"titre"`
@@ -33,7 +33,7 @@ type Episode struct {
 	Carnet     []Idee           `json:"carnet"`
 	Discussion []Replique       `json:"discussion"`
 	Prises     []Prise          `json:"prises"`
-	Captures   []Prise          `json:"captures,omitempty"` // captures d'écran à faire pour le script
+	Captures   []Prise          `json:"captures,omitempty"` // captures d'écran à faire
 	Version    int              `json:"version"`
 	Bilan      string           `json:"bilan"`    // dernier compte rendu de montage
 	Echanges   []Replique       `json:"echanges"` // tous les retours et comptes rendus du montage
@@ -84,19 +84,21 @@ func (e *Episode) preparer() error {
 }
 
 // listerEpisodes rend les épisodes, le plus récent d'abord. Un dossier qui n'a
-// qu'un script.md est repris à l'étape tournage.
-func listerEpisodes() []*Episode {
-	dossiers, _ := os.ReadDir(racine())
+// qu'un résumé est repris à l'étape tournage.
+func listerEpisodes() []*Episode { return listerEpisodesDans(racine()) }
+
+func listerEpisodesDans(racine string) []*Episode {
+	dossiers, _ := os.ReadDir(racine)
 	var res []*Episode
 	for _, d := range dossiers {
-		dossier := filepath.Join(racine(), d.Name())
+		dossier := filepath.Join(racine, d.Name())
 		e := &Episode{Dossier: dossier, Titre: d.Name(), Etape: etapeTournage}
 		brut, err := os.ReadFile(filepath.Join(dossier, "episode.json"))
 		if err == nil {
 			if json.Unmarshal(brut, e) != nil {
 				continue
 			}
-		} else if _, err := os.Stat(e.cheminScript()); err != nil {
+		} else if _, err := os.Stat(e.cheminResume()); err != nil {
 			continue
 		}
 		if e.Positions == nil {
@@ -119,7 +121,7 @@ func (e *Episode) jeter() error {
 
 func (e *Episode) modifie() time.Time {
 	var t time.Time
-	for _, f := range []string{"episode.json", "script.md"} {
+	for _, f := range []string{"episode.json", filepath.Base(e.cheminResume())} {
 		if s, err := os.Stat(filepath.Join(e.Dossier, f)); err == nil && s.ModTime().After(t) {
 			t = s.ModTime()
 		}
@@ -148,10 +150,20 @@ func (e *Episode) sauver() error {
 	return ecrire(filepath.Join(e.Dossier, "carnet.md"), []byte("# Carnet : "+e.Titre+"\n\n"+e.carnetMarkdown()))
 }
 
-func (e *Episode) cheminScript() string { return filepath.Join(e.Dossier, "script.md") }
+// cheminResume : les premiers épisodes avaient un script.md, on continue avec.
+func (e *Episode) cheminResume() string {
+	resume := filepath.Join(e.Dossier, "resume.md")
+	ancien := filepath.Join(e.Dossier, "script.md")
+	if _, err := os.Stat(resume); err != nil {
+		if _, err := os.Stat(ancien); err == nil {
+			return ancien
+		}
+	}
+	return resume
+}
 
-func (e *Episode) script() string {
-	b, _ := os.ReadFile(e.cheminScript())
+func (e *Episode) resume() string {
+	b, _ := os.ReadFile(e.cheminResume())
 	return string(b)
 }
 

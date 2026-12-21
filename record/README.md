@@ -10,12 +10,12 @@ claude-record
 | Étape | Ce qui se passe |
 |---|---|
 | 1 Carnet | tu travailles ; à la fin, `n` analyse toute la session en un seul appel et note les idées |
-| 2 Écriture | il propose des angles, pose ses questions, écrit le script avec toi |
+| 2 Résumé | il te rend un court résumé de ta session, sans script ; tu racontes avec tes mots |
 | 3 Tournage | tu filmes à la webcam (`f`) ou tu déposes tes fichiers dans `prises/` ; le réalisateur prépare les visuels (`v`) ; la liste se coche |
 | 4 Montage | il regarde tes images, te pose ses questions, monte, se relit et se corrige ; tu donnes tes retours, il recommence |
-| 5 Validé | rien n'est publié |
+| 5 Validé | il prépare la description et la miniature ; rien n'est publié |
 
-`tab` et `maj+tab` changent d'étape. La souris marche aussi. Claude n'est appelé que dans les étapes 1 et 2, au montage, et au tournage quand tu demandes des visuels.
+`tab` et `maj+tab` changent d'étape. La souris marche aussi. Claude n'est appelé que dans les étapes 1 et 2, au montage, à la validation, et au tournage quand tu demandes des visuels.
 
 ## Le carnet
 
@@ -44,13 +44,21 @@ Au tournage, `v` demande au réalisateur ce qui manque à l'image pour les passa
 
 Un montage est donc long et consomme bien plus qu'un simple appel. Le modèle est Opus ; `claude-record -modele sonnet` pour dépenser moins.
 
-Demande « une miniature » dans tes retours : elle arrive dans `montage/miniature.png` (touche `o`), sans refaire la vidéo. La mise en page est fixe et simple : Claude choisit seulement les mots et l'image.
-
 Tu peux donc te reprendre autant de fois que tu veux dans une prise. L'outil cherche `whisper-server` dans le `PATH` puis dans `~/dev/outils/local-ai` ; sinon, indique `whisper` et `modele_whisper` dans `~/.config/claude-record.json`.
+
+## Une fois validé
+
+Valider la vidéo lance la préparation de ce qui manque. La liste a trois lignes :
+
+- **Vidéo** : `entrée` la regarde.
+- **Description** : un titre, un texte et des mots-clés. `entrée` copie, `e` modifie, `r` demande un changement.
+- **Miniature** : Claude choisit un instant de tes prises, ton visage est détouré sur ta machine, puis il compose l'image, la regarde et la corrige. `entrée` l'ouvre, `r` demande un changement.
+
+Refaire garde la version d'avant (`-precedente`). Le détourage passe par `uv`, qui télécharge l'outil et son modèle la première fois ; sans `uv`, la photo est utilisée telle quelle.
 
 ## Un épisode
 
-Un dossier dans `~/Videos/montage` : `episode.json` (état), `carnet.md` (copie lisible), `script.md` (modifiable à la main), `images/`, `prises/`, `montage/`.
+Un dossier dans `~/Videos/montage` : `episode.json` (état), `carnet.md` (copie lisible), `resume.md` et `description.md` (modifiables à la main), `images/`, `prises/`, `montage/`.
 
 Sur l'accueil, `d` deux fois met un épisode entier à la corbeille du bureau ; on peut l'y récupérer.
 
@@ -86,10 +94,10 @@ Claude choisit la musique, son volume et le plan où elle s'arrête. Chaque brui
 | `son.go` | la bibliothèque de sons, le mixage sous la voix, et ce qu'il apprend de tes goûts |
 | `illustrations.go`, `chrome.go` | les animations, et le navigateur qui les filme |
 | `visuels.go` | les visuels préparés au tournage, et la liste de cette étape |
-| `miniature.go` | la miniature et sa mise en page |
+| `publication.go` | l'étape Validé : la description et la miniature |
 | `episode.go` | les fichiers d'un épisode |
 | `tui.go` | l'interface |
 
-Prévu pour Linux avec Hyprland (`hyprctl` ; captures : `wl-paste`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv`, `pactl`, `whisper-server` et un Chromium.
+Prévu pour Linux avec Hyprland (`hyprctl` ; captures : `wl-paste` et `wl-copy`). Il faut Go, `claude`, `ffmpeg` (version complète pour les vidéos de téléphone), `mpv`, `pactl`, `whisper-server` et un Chromium ; `uv` pour détourer la miniature.
 
 Claude rend du texte, et le programme fait le reste. Son seul outil est la lecture de fichiers, pour regarder les images, les animations et la vidéo montée.
