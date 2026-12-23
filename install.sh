@@ -73,7 +73,8 @@ apply_patch() {
     fi
     # Une ancienne version du patch est peut-être en place : on repart des originaux.
     local f
-    for f in hooks/speak.sh hooks/interrupt.sh scripts/lib.sh; do
+    # (interrupt.sh : seulement pour les anciens patchs, le nouveau n'y touche plus.)
+    for f in hooks/hooks.json hooks/speak.sh hooks/interrupt.sh scripts/lib.sh; do
         [ -f "$plugin_dir/$f.orig" ] && cp "$plugin_dir/$f.orig" "$plugin_dir/$f"
     done
     patch -d "$plugin_dir" -p1 -b -z .orig -s < "$here/patches/tts-${plugin_version}.patch"
