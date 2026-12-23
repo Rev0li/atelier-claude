@@ -5,9 +5,6 @@ Mes outils autour de [Claude Code](https://claude.com/claude-code), en français
 | Outil | Ce qu'il fait | Installer |
 |---|---|---|
 | **claude-voix** | lit les réponses de Claude à voix haute, en local | `./install.sh` (suite de ce document) |
-| **claude-record** | un réalisateur qui analyse ta session une fois finie, la résume, monte la vidéo et prépare sa description et sa miniature | `./install.sh --record` ([son guide](./record/README.md)) |
-
-Les deux marchent séparément. Ouverts ensemble, claude-voix lit aussi ce que dit le réalisateur.
 
 # claude-voix
 
