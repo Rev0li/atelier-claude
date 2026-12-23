@@ -1,19 +1,24 @@
---- a/hooks/interrupt.sh
-+++ b/hooks/interrupt.sh
-@@ -15,5 +15,12 @@
- [ "$TTS_ENABLED" = "true" ] || exit 0
- [ "$TTS_INTERRUPT_ON_TYPE" = "true" ] || exit 0
- 
--tts_kill_inflight
-+# rev0li : ne coupe que ce terminal ; les réponses des autres terminaux
-+# restent dans la file. Sans session_id, on coupe tout comme avant.
-+session_id="$(jq -r '.session_id // empty' 2>/dev/null)"
-+if [ -n "$session_id" ]; then
-+    tts_kill_session "$session_id"
-+else
-+    tts_kill_inflight
-+fi
- exit 0
+--- a/hooks/hooks.json
++++ b/hooks/hooks.json
+@@ -11,18 +11,6 @@
+           }
+         ]
+       }
+-    ],
+-    "UserPromptSubmit": [
+-      {
+-        "matcher": "",
+-        "hooks": [
+-          {
+-            "type": "command",
+-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/interrupt.sh",
+-            "timeout": 2000
+-          }
+-        ]
+-      }
+     ]
+   }
+ }
 --- a/hooks/speak.sh
 +++ b/hooks/speak.sh
 @@ -29,8 +29,9 @@
@@ -178,7 +183,7 @@
 +    # rev0li : file d'attente. Toutes les lectures, tous terminaux confondus,
 +    # prennent le même verrou : elles passent l'une après l'autre au lieu de
 +    # se superposer. Le carillon (TTS_WITH_CHIME=1) est joué une fois le
-+    # verrou obtenu. $0 porte l'id de session, pour tts_kill_session.
++    # verrou obtenu. $0 marque nos lectures, pour _tts_kill_tagged.
 +    local lock="${XDG_RUNTIME_DIR:-/tmp}/claude-tts.lock"
 +    local chime=""
 +    if [ "${TTS_WITH_CHIME:-}" = "1" ] && [ "$TTS_CHIME_ENABLED" = "true" ]; then
@@ -230,7 +235,7 @@
      disown 2>/dev/null || true
  }
  
-@@ -485,5 +563,38 @@
+@@ -485,5 +563,31 @@
  # Kill any in-flight paplay that matches our speak invocation.
  # Idempotent: pkill on nothing is a no-op.
  tts_kill_inflight() {
@@ -240,13 +245,6 @@
 +    pkill -f "paplay --raw --format=s16le --rate=24000" 2>/dev/null || true
 +}
 +
-+# rev0li : coupe seulement les lectures d'une session (en cours ou en
-+# attente dans la file), sans toucher à celles des autres terminaux.
-+tts_kill_session() {
-+    [ -n "$1" ] || return 0
-+    _tts_voix couper --session "$1" >/dev/null 2>&1
-+    _tts_kill_tagged "tts-speak:$1"
-+}
 +
 +# rev0li : appelle le gestionnaire claude-voix s'il est installé (sinon échec silencieux).
 +_tts_voix() {

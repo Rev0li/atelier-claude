@@ -11,7 +11,7 @@ Mes outils autour de [Claude Code](https://claude.com/claude-code), en français
 Faire lire à voix haute, **en français**, les réponses de [Claude Code](https://claude.com/claude-code), en local et hors ligne.
 
 On s'appuie sur :
-- le plugin [`tts`](https://github.com/cadrianmae/claude-marketplace) de **cadrianmae**, qui lit chaque réponse de Claude (et peut s'arrêter dès que tu tapes un nouveau message, réglage `INTERRUPT_ON_TYPE`) ;
+- le plugin [`tts`](https://github.com/cadrianmae/claude-marketplace) de **cadrianmae**, qui lit chaque réponse de Claude ;
 - [Piper](https://github.com/rhasspy/piper), un moteur de synthèse vocale libre qui tourne sur ta machine (aucune donnée n'est envoyée en ligne) ;
 - une voix française Piper, `siwis` ou `upmc`.
 
@@ -157,7 +157,7 @@ VOLUME=40000
 SPEAK_MODE=truncate
 MAX_CHARS=1000
 TTS_ENABLED=true
-INTERRUPT_ON_TYPE=true
+INTERRUPT_ON_TYPE=false
 SPEED=1.0
 EXPRESSIVENESS=0.667
 PRONUNCIATION_VARIATION=0.8
@@ -177,7 +177,7 @@ Tu peux aussi le faire depuis Claude Code, avec `/tts auto on` puis `/tts voice 
 | `MAX_CHARS` | nombre | nombre maximal de caractères lus (modes `truncate` et `summary`) |
 | `VOLUME` | 0 – 65536 | volume, qu'on peut seulement **baisser** : au-dessus de la valeur par défaut, le son sature |
 | `SPEED` | 0.1 – 3.0 | vitesse : **en dessous de 1.0 c'est plus rapide**, au-dessus c'est plus lent |
-| `INTERRUPT_ON_TYPE` | `true` / `false` | arrête la lecture dès que tu tapes un message (`false` dans la config du dépôt : la lecture continue) |
+| `INTERRUPT_ON_TYPE` | `true` / `false` | arrête la lecture dès que tu tapes un message. **Sans effet avec le patch**, qui retire ce hook ; garde `false` au cas où une mise à jour du plugin le remettrait |
 | `CHIME_ENABLED` / `CHIME_SOUND` | `true`/`false`, `soft-chime`/`bell`/`pip`/`hum` | petit son joué avant chaque lecture |
 
 **Modes de lecture :**
@@ -219,7 +219,7 @@ Dans Claude Code, lance `/tts test`.
 | `/tts config CLÉ=valeur` | modifie la config (ex. `/tts config SPEAK_MODE=full`) |
 | `/tts stop` | ne lit pas la prochaine réponse |
 
-Pour couper une lecture en cours, tape simplement ton message suivant. Avec plusieurs terminaux, ça ne coupe que les réponses du terminal où tu tapes ; `/tts stop` coupe tout et vide la file d'attente (voir [section 11](#11-le-patch-message-final-file-dattente)).
+Pour couper une lecture en cours, utilise les touches de `claude-voix` : `espace` pour la pause, `s` pour passer à la suivante, `c` pour tout couper (voir [section 13](#13-claude-voix-le-gestionnaire-de-conversation)). Sans `claude-voix`, `/tts stop` coupe tout et vide la file d'attente (voir [section 11](#11-le-patch-message-final-file-dattente)).
 
 ## 8. Choisir d'autres voix
 
@@ -285,7 +285,7 @@ Le fichier [`patches/tts-0.1.6.patch`](./patches/tts-0.1.6.patch) change donc ce
 - **gestionnaire** : avec `GESTIONNAIRE=true`, chaque réponse part au gestionnaire `claude-voix` au lieu d'être lue directement ; s'il est fermé, rien n'est lu (voir [section 13](#13-claude-voix-le-gestionnaire-de-conversation)) ;
 - **moteur Kyutai** : avec `ENGINE=kyutai`, la lecture passe par le serveur Kyutai local, message complet ou au fil de l'eau (`KYUTAI_MODE`) ; s'il ne répond pas, retour à Piper (voir [section 12](#12-voix-kyutai-serveur-local-carte-nvidia)) ;
 - **file d'attente** : toutes les lectures, de tous les terminaux, passent l'une après l'autre (verrou `flock` sur `$XDG_RUNTIME_DIR/claude-tts.lock`). Le carillon sonne au début de chaque lecture, quand son tour arrive, ce qui permet de repérer le passage d'une réponse à l'autre ;
-- `hooks/interrupt.sh` : taper un message ne coupe que les réponses **de ce terminal** (en cours ou en attente) ; celles des autres terminaux restent dans la file. `/tts stop` coupe tout et vide la file.
+- `hooks/hooks.json` : retire le hook `interrupt`, qui coupait la lecture à chaque message envoyé. La lecture se gère maintenant dans `claude-voix`, et `/tts stop` coupe tout et vide la file.
 
 Avec `SPEAK_MODE=full` (la config du dépôt), tu entends donc tout le résumé final, et rien d'autre.
 
@@ -295,7 +295,7 @@ Pour annuler le patch, remets les fichiers d'origine (sauvegardés en `.orig`) :
 
 ```bash
 cd ~/.claude/plugins/cache/cadrianmae-claude-marketplace/tts/0.1.6
-for f in hooks/speak.sh hooks/interrupt.sh scripts/lib.sh; do
+for f in hooks/hooks.json hooks/speak.sh hooks/interrupt.sh scripts/lib.sh; do
   [ -f "$f.orig" ] && mv "$f.orig" "$f"
 done
 ```
@@ -412,7 +412,7 @@ Les cartes se rangent en une à trois colonnes selon la largeur du terminal. La 
 - Les cartes sont lues dans l'ordre d'arrivée de leur réponse. La suivante est générée pendant que la précédente est lue.
 - **La lecture démarre pendant la génération.** Kyutai envoie l'audio au fil de l'eau. `claude-voix` mesure sa vitesse réelle et lance la lecture au moment où elle ne pourra plus rattraper la génération : la voix démarre bien plus tôt, sans aucune pause. Mesuré sur une GTX 1060, pour 19 s de parole : lecture lancée à 14,5 s au lieu de 28 s, tout lu à 33,7 s.
 - Supprimer une carte, ou recevoir une nouvelle réponse de la même fenêtre, arrête aussi sa génération : le serveur passe aussitôt à la réponse suivante.
-- Taper un message dans une fenêtre Claude Code **ne coupe pas** la lecture (`INTERRUPT_ON_TYPE=false`, la config du dépôt). Quand la nouvelle réponse arrive, elle remplace l'ancienne dans sa carte. Avec `INTERRUPT_ON_TYPE=true`, taper coupe tout de suite les réponses de cette fenêtre. `/tts stop` coupe tout.
+- Taper un message dans une fenêtre Claude Code **ne coupe pas** la lecture. Quand la nouvelle réponse arrive, elle remplace l'ancienne dans sa carte. `/tts stop` coupe tout.
 - **claude-voix gère le serveur Kyutai** (`./install.sh --kyutai`) : à l'ouverture, il le démarre (`Kyutai démarre… 5 s`, les réponses attendent) ou reprend celui qui tourne déjà ; un bandeau vert annonce « Kyutai est en ligne » ; en quittant, il l'arrête pour libérer la carte graphique. La touche `k` l'arrête ou le relance. Si Kyutai ne répond pas, la voix Piper prend le relais (bandeau rouge).
 - La voix, le volume et le serveur viennent de `~/.claude/.tts-config` (`KYUTAI_VOICE`, `VOLUME`, `VOICE`…), relus à chaque réponse. L'écran `v` écrit `KYUTAI_VOICE` pour toi.
 
